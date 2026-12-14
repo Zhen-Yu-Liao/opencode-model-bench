@@ -52,3 +52,38 @@ python -m bench.probe --config configs/live.json --profile model-a \
 速度圖表是特定部署組合的實測，換了硬體／路徑便不是純模型速度。預設 12 題是煙霧測試，不足以證明模型勝負。
 
 專案內附 [Ponytail 技能](https://github.com/DietrichGebert/ponytail) 和原授權；不依賴外部 agent hooks。CI 對第一方程式檔和 notebook 檢查 150 行限制。
+
+## v0.2：每個模型一份設定，實驗只選檔案
+
+複製 `configs/experiment.example.json` 為 `configs/experiment.json`。主檔放題包、`repeats`、題序 `seed`、timeout 和 `models` 對照表。模型 JSON 路徑相對主檔位置；對照表的 key 就是結果上的 profile ID。可把範例模型檔複製成 `*.local.json` 再改。v0.1 的 `profiles` 陣列仍可跑，不需重做舊報告。
+
+| 每份模型 JSON | 意思 |
+|---|---|
+| `route`、`engine`、`model` | OpenCode 連線路線、推論引擎、API 的模型 ID。相容端點仍用 `bench-local/<model-id>`。 |
+| `base_url` 或 `base_url_env`、`api_key_env` | URL 或環境變數名。若兩者都設，非空環境變數優先；金鑰只用環境變數。 |
+| `revision`、`deployment_requested` | 自己記下模型版號、權重、量化、最高 context 或引擎啟動參數。連既有端點不會替你改伺服器。 |
+| `request_body` | 相容路線的每次請求欄位，例如 temperature、max_tokens、reasoning_effort。端點不支援時可能拒絕或忽略，並非對所有模型通用。 |
+| `capture_visible_reasoning` | 選擇是否要求 OpenCode 輸出 provider 可見的 reasoning 事件。沒有回傳就沒有紀錄，不會擷取隱藏思考。 |
+
+```bash
+python -m bench plan --config configs/experiment.json
+python -m bench run --config configs/experiment.json --profile qwen-t4-default --out runs/qwen-v02
+python -m bench.archive runs/qwen-v02
+```
+
+A/B 版本請用不同 ID（例如 `qwen-fp16-v1`、`qwen-int4-v1`）並固定其他條件。不同版本不要混用同一組名稱。若同時設定已啟動的兩組端點，兩組都可達時可省略 `--profile`；同一張 GPU 要依序開關模型時，跑一次一個 profile。vLLM 的可選自動啟動是 `python -m bench.managed --config configs/experiment.json --profile gemma-vllm --out runs/qwen-v02`，需先裝相容 vLLM、替換範例權重。Ollama 仍接已經開好的服務，不會幫你安裝或下載模型。
+
+Manifest 保留實際解開後的模型設定。可取得時另取 Ollama 版本／模型 digest、vLLM 版本和本機 GPU 型號；這些會納入重跑識別。雲端未提供模型 revision 或量化等生效值就不猜。新 runner 識別和 v0.1 不同；要保留基準，先使用新結果目錄。原始答案、prompt、stderr 和 OpenCode events 可在各次 trace 讀回；同一次重試以前的結果和 trace 不會被覆寫。
+
+`telemetry.csv` 匯出各 token 類別、OpenCode 完成步數、抽樣峰值和 trace 路徑；報告給每類 token 的加總與資料覆蓋率。不要把 reasoning／cache 類重複加進 input/output，只有 OpenCode 明確回報的 total 才列 provider total。集成硬體記錄只對 loopback 端點，抽樣來源是整台主機 RAM、整卡 VRAM 與 GPU 忙碌率；共享機器可能包含別人的負載，取樣間也可能漏掉瞬間尖峰。遠端硬體留空。
+
+```bash
+printf '用一段話解釋什麼是樣本平均。\n' > /tmp/bench-prompt.txt
+python -m bench.probe --config configs/experiment.json --profile qwen-t4-default \
+  --transport ollama-native --prompt-file /tmp/bench-prompt.txt --requests 12 \
+  --concurrency 1 --max-tokens 128 --out runs/qwen-v02/ollama-probe.json
+```
+
+獨立 probe 不和正式題目一起計分。Ollama 原生 probe 用引擎回報的時間，算 evaluate/decode tok/s；只有能確認 uncached token 數時才給 uncached prefill tok/s。Ollama 原生 probe 的參數用 `ollama_native_options`／`ollama_native_think`，和 OpenAI 相容路線的 `request_body` 不互相冒用。vLLM 以預設 `openai` transport，在伺服器支援且打開 `--enable-per-request-metrics` 時保留回報的 queue、TTFT、decode 與 engine throughput；不把 TTFT 當 prefill 時間。OpenCode 的題目實測仍和直接端點 probe 分開。[Ollama 欄位](https://docs.ollama.com/api/chat)｜[vLLM per-request metrics](https://docs.vllm.ai/en/v0.35.0/features/per_request_metrics/)
+
+封存命令不會自行上傳，但可用 `--dest` 寫到你已掛載並授權的 Drive 路徑。封存含完整回答、prompt 和 trace，請先檢查才分享。不要把 Colab runtime 當成永久儲存位置。

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from .data import load, save
+from .data import experiment, load, save
 
 
 def ready(url, model):
@@ -64,9 +64,15 @@ def serve(deployment_file, log, timeout=360):
 
 
 def run_local(deployment_file, profile, config, out):
-    cfg = load(config)
+    cfg, profiles, _, _ = experiment(config)
+    cfg.pop("models", None)
+    cfg["profiles"] = list(profiles.values())
     deployment = load(deployment_file)
-    chosen = next(x for x in cfg["profiles"] if x["id"] == profile)
+    chosen = profiles[profile]
+    if chosen["route"] != "compatible":
+        raise ValueError("Managed GPU profiles must use the compatible route")
+    chosen["engine"] = deployment["engine"]
+    chosen.setdefault("base_url_env", "BENCH_MANAGED_ENDPOINT")
     if chosen["model"].split("/", 1)[1].split("#")[0] != deployment["served_name"]:
         raise ValueError("Profile model ID must match served_name")
     chosen["deployment_requested"] = deployment

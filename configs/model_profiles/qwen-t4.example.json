@@ -1,0 +1,10 @@
+{
+  "route": "compatible",
+  "engine": "ollama",
+  "model": "bench-local/qwen2.5:1.5b",
+  "base_url": "http://127.0.0.1:11434/v1",
+  "request_body": {"temperature": 0, "max_tokens": 256},
+  "deployment_requested": {"weights": "qwen2.5:1.5b", "quantization": "Q4_K_M"},
+  "ollama_native_options": {"temperature": 0},
+  "capture_visible_reasoning": false
+}

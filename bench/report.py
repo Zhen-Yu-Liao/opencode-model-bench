@@ -7,6 +7,7 @@ from statistics import mean, median
 
 from .data import ROOT, digest, load
 from .grade import score
+from .telemetry_csv import export
 
 
 def collect(out, tasks):
@@ -76,6 +77,7 @@ def write(out, rows, baseline):
     results = {"summary": counts(rows), "paired": paired(rows, baseline),
                "expected": len(keep), "recorded": len(rows), "baseline": baseline}
     out.mkdir(parents=True, exist_ok=True)
+    results["telemetry"] = export(out, rows)
     (out / "summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     columns = ["task", "profile", "repeat", "source", "family", "runtime", "pass",
                "wall_s", "estimated_api_usd", "is_demo", "attempt_id", "grader_sha256"]

@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import shutil
@@ -10,7 +9,7 @@ from time import perf_counter
 from urllib.parse import urlsplit
 
 from .data import save
-from .events import metrics, status
+from .events import metrics, status, step_count
 
 VERSION = "2.5.1"
 DENY = [{"action": "*", "resource": "*", "effect": "deny"}]
@@ -27,25 +26,29 @@ def binary():
     return path
 
 
+def endpoint_for(p):
+    return os.environ.get(p.get("base_url_env", "")) or p.get("base_url", "")
+
+
 def config(p):
     settings = {"permissions": DENY, "agents": {"benchmark": {
         "description": "Answer the benchmark prompt using only the supplied text.",
         "mode": "primary", "permissions": DENY}, "title": {"disabled": True}}, "snapshots": False}
     if p["route"] != "compatible":
         return settings
-    endpoint = os.environ.get(p["base_url_env"], "")
+    endpoint = endpoint_for(p)
     url = urlsplit(endpoint)
     if url.username or url.password or url.query or url.fragment or not url.hostname or url.scheme not in (
         {"http", "https"} if url.hostname in {"localhost", "127.0.0.1", "::1"} else {"https"}
     ):
-        raise ValueError(f"Set {p['base_url_env']} to an HTTPS or loopback HTTP API base URL, without secrets")
+        raise ValueError("Use an HTTPS or loopback HTTP API base URL, without credentials, query or fragment")
     name = p["model"].split("/", 1)[1].split("#", 1)[0]
     provider = {"name": "Benchmark endpoint", "package": "@opencode/ai/providers/openai-compatible",
                 "settings": {"baseURL": endpoint}, "models": {name: {"name": name}}}
     if "request_body" in p:
         body = p["request_body"]
         if not isinstance(body, dict) or body.keys() - {"temperature", "top_p", "top_k", "seed",
-                                                       "max_tokens", "max_completion_tokens",
+                                                       "max_tokens", "max_completion_tokens", "reasoning_effort",
                                                        "chat_template_kwargs"}:
             raise ValueError("Unsupported compatible request_body fields")
         provider["body"] = body
@@ -80,6 +83,8 @@ def run(path, p, prompt, timeout, logs):
         env.pop("OPENCODE_CONFIG_DIR", None)
         cmd = [path, "run", "--standalone", "--format", "json", "--archived", "--agent", "benchmark",
                "--model", p["model"], "--", prompt]
+        if p.get("capture_visible_reasoning"):
+            cmd.insert(2, "--thinking")
         if os.name == "nt":
             raise ValueError("Use Linux, Colab, or WSL for benchmark process isolation")
         started = perf_counter()
@@ -104,7 +109,10 @@ def run(path, p, prompt, timeout, logs):
         logs.mkdir(parents=True, exist_ok=True)
         (logs / "events.jsonl").write_text(clean_logs(out, secrets), encoding="utf-8")
         (logs / "stderr.txt").write_text(clean_logs(err, secrets), encoding="utf-8")
+        (logs / "prompt.txt").write_text(clean_logs(prompt, secrets), encoding="utf-8")
+        (logs / "answer.txt").write_text(clean_logs(ans, secrets), encoding="utf-8")
         return {"answer": clean_logs(ans, secrets), "tokens": tokens,
                 "runtime": "timeout" if timed_out else status(proc.returncode, errors, err, ans),
                 "invalid_event_lines": invalid, "wall_s": elapsed,
+                "exit_code": proc.returncode, "event_steps": step_count(out.splitlines()),
                 "usage_source": "opencode_step_finish"}

@@ -10,3 +10,5 @@ configs/live.json
 configs/model_a.json
 configs/model_b.json
 suites/imported/
+configs/experiment.json
+configs/model_profiles/*.local.json

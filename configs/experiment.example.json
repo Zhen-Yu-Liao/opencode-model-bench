@@ -1,0 +1,12 @@
+{
+  "suite": "suites/smoke.jsonl",
+  "repeats": 1,
+  "seed": 42,
+  "timeout_s": 120,
+  "sample_ms": 500,
+  "max_attempts": 36,
+  "models": {
+    "qwen-t4-default": "model_profiles/qwen-t4.example.json",
+    "gemma-vllm": "model_profiles/gemma-vllm.example.json"
+  }
+}

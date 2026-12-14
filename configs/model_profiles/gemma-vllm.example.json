@@ -1,0 +1,13 @@
+{
+  "route": "compatible",
+  "engine": "vllm",
+  "model": "bench-local/gemma",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "request_body": {"temperature": 0, "max_tokens": 256},
+  "deployment_requested": {
+    "weights": "REPLACE_WITH_YOUR_GEMMA_MODEL",
+    "served_name": "gemma",
+    "port": 8000,
+    "extra_args": ["--max-model-len", "4096"]
+  }
+}

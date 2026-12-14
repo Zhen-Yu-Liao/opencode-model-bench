@@ -1,7 +1,7 @@
 import json
 import re
 
-TOKEN_KEYS = ("input", "output", "reasoning", "cache_read", "cache_write")
+TOKEN_KEYS = ("input", "output", "reasoning", "cache_read", "cache_write", "provider_total")
 
 
 def metrics(lines):
@@ -31,7 +31,7 @@ def metrics(lines):
     def field(step, key):
         if key.startswith("cache_"):
             return (step.get("cache") or {}).get(key.removeprefix("cache_"))
-        return step.get(key)
+        return step.get("total" if key == "provider_total" else key)
     tokens = {}
     for key in TOKEN_KEYS:
         values = [field(step, key) for step in steps]
@@ -39,6 +39,24 @@ def metrics(lines):
     if not steps:
         tokens = dict.fromkeys(TOKEN_KEYS)
     return "".join(answer), errors, tokens, invalid
+
+
+def step_count(lines):
+    ids = set()
+    unknown = 0
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("type") != "step_finish":
+            continue
+        pid = (event.get("part") or {}).get("id")
+        if pid:
+            ids.add(pid)
+        else:
+            unknown += 1
+    return len(ids) + unknown
 
 
 def status(code, errors, stderr, answer):

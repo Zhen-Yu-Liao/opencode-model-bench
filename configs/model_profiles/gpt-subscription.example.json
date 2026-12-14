@@ -1,0 +1,6 @@
+{
+  "route": "subscription",
+  "model": "openai/REPLACE_WITH_MODEL_FROM_CLI",
+  "revision": "record-date-or-provider-release",
+  "capture_visible_reasoning": false
+}

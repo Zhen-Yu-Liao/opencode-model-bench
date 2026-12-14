@@ -27,6 +27,7 @@ meter{width:88px;vertical-align:middle;margin-right:8px}
 <section><h2>品質、速度與成本</h2><p>成功率分母為已評分次數。p95 至少需 100 次正常完成。N/A 代表資料不足或不適用。</p>
 <div class="scroll" id="summary"></div></section>
 <section><h2>同題配對差</h2><p>全題組結果，不受篩選影響。以題目為單位重抽，區間是探索性的 95% CI。</p><div class="scroll" id="paired"></div></section>
+<section><h2>Token 與資源紀錄</h2><p>各 token 欄獨立加總，括號是有資料的執行次數。reasoning 或快取可能與其他欄重疊。峰值是本機／整張卡的抽樣最大值，不是模型專用記憶體。</p><div class="scroll" id="telemetry"></div></section>
 <section><h2>逐次結果</h2><p>API 成本是估算；訂閱或未知費率不標成零。HTML 不含回答原文或 trace。</p><div class="scroll" id="rows"></div></section>
 </div>
 </main>
@@ -70,6 +71,12 @@ function draw(){
  table('rows',['模型','題目','重複','執行狀態','評分','秒數','估算 USD'],
  d.rows.filter(filter).map(x=>[x.profile,x.task,x.repeat+1,x.runtime,yes(x.pass),num(x.wall_s),num(x.estimated_api_usd,5)]));
 }
+const usage=(r,k)=>{
+ const c=r.token_categories[k]; return c?.sum_reported==null?'N/A':c.sum_reported+' ('+c.observed_attempts+'/'+r.attempts+')';
+};
+table('telemetry',['模型','input','output','reasoning','快取讀','快取寫','回報 total','RAM MiB','VRAM MiB','GPU %'],
+ (d.telemetry??[]).map(x=>[x.profile,...['input','output','reasoning','cache_read','cache_write','provider_total'].map(k=>usage(x,k)),
+ num(x.host_ram_peak_mib,0),num(x.max_device_vram_mib,0),num(x.max_device_gpu_busy_pct,0)]));
 table('paired',['模型','同題數','成功率變化','95% CI','合成資料'],
  d.paired.map(x=>[x.profile,x.tasks,pct(x.delta),x.ci95?.map(pct).join(' ～ '),x.demo?'是':'否']));
 for(const k of ['model','family','source'])el(k).addEventListener('change',draw);
