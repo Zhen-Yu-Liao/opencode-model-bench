@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCode Model Bench</title>
+<style>
+:root{color-scheme:dark;--text:#e7eff5;--soft:#9db2c5;--a:#79ebbd;--bg:#132533;--line:#294558}
+*{box-sizing:border-box}body{margin:0;background:#0b1722;color:var(--text);font:15px/1.6 system-ui,sans-serif}
+main{max-width:1150px;margin:auto;padding:clamp(18px,5vw,48px)}header{border-bottom:1px solid var(--line);margin-bottom:24px}
+h1{font-size:clamp(28px,5vw,48px);margin:.15em 0}h2{font-size:1.1rem}p,small{color:var(--soft)}
+.kicker{color:var(--a);letter-spacing:.14em;font-size:.8rem}.stack{display:grid;gap:14px}
+section{padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.controls{display:flex;flex-wrap:wrap;gap:14px}label{display:grid;gap:3px}
+select{font:inherit;padding:5px;color:var(--text);background:#0d1d2a;border:1px solid var(--line);border-radius:5px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}
+meter{width:88px;vertical-align:middle;margin-right:8px}
+</style>
+<main>
+<header><div class="kicker">EXPERIMENT REPORT</div><h1>OpenCode Model Bench</h1><p id="meta"></p></header>
+<div class="stack">
+<section class="controls" aria-label="篩選">
+<label>模型<select id="model"><option value="">全部</option></select></label>
+<label>題目能力<select id="family"><option value="">全部</option></select></label>
+<label>資料來源<select id="source"><option value="">全部</option></select></label>
+</section>
+<section><h2>品質、速度與成本</h2><p>成功率分母為已評分次數。p95 至少需 100 次正常完成。N/A 代表資料不足或不適用。</p>
+<div class="scroll" id="summary"></div></section>
+<section><h2>同題配對差</h2><p>全題組結果，不受篩選影響。以題目為單位重抽，區間是探索性的 95% CI。</p><div class="scroll" id="paired"></div></section>
+<section><h2>逐次結果</h2><p>API 成本是估算；訂閱或未知費率不標成零。HTML 不含回答原文或 trace。</p><div class="scroll" id="rows"></div></section>
+</div>
+</main>
+<script id="data" type="application/json"><!--BENCH_DATA--></script>
+<script>
+const d=JSON.parse(document.querySelector('#data').textContent);
+const el=id=>document.getElementById(id);
+const num=(x,n=2)=>x==null?'N/A':x.toFixed(n);
+const pct=x=>x==null?'N/A':(x*100).toFixed(1)+'%';
+const yes=x=>x==null?'N/A':x?'通過':'未通過';
+el('meta').textContent='已記錄 '+d.recorded+'/'+d.expected+' 次｜配對基準 '+d.baseline+
+ (d.rows.some(x=>x.is_demo)?'｜包含合成 demo，非模型實測':'');
+function table(id,keys,rows){
+ const t=document.createElement('table');
+ const h=t.createTHead().insertRow();
+ for(const k of keys){const th=document.createElement('th');th.scope='col';th.textContent=k;h.append(th)}
+ const body=t.createTBody();
+ for(const row of rows){
+  const r=body.insertRow();
+  for(const x of row){
+   const c=r.insertCell();
+   if(x instanceof Node)c.append(x); else c.textContent=x??'N/A';
+  }
+ }
+ el(id).replaceChildren(t);
+}
+function bar(x){
+ if(x==null)return 'N/A';
+ const span=document.createElement('span'), meter=document.createElement('meter');
+ meter.min=0;meter.max=1;meter.value=x;meter.setAttribute('aria-label','成功率');
+ span.append(meter,pct(x));return span;
+}
+for(const [id,key] of [['model','profile'],['family','family'],['source','source']])
+ for(const v of [...new Set(d.rows.map(x=>x[key]))].sort())el(id).add(new Option(v,v));
+const filter=x=>(!el('model').value||x.profile===el('model').value)&&
+ (!el('family').value||x.family===el('family').value)&&(!el('source').value||x.source===el('source').value);
+function draw(){
+ table('summary',['模型','來源','能力','通過／已評分','總次數','成功率','中位秒數','p95 秒數','USD／通過'],
+ d.summary.filter(filter).map(x=>[x.profile,x.source,x.family,x.passed+'/'+x.scored,x.attempts,bar(x.pass_rate),
+ num(x.median_s),num(x.p95_s),num(x.usd_per_pass,5)]));
+ table('rows',['模型','題目','重複','執行狀態','評分','秒數','估算 USD'],
+ d.rows.filter(filter).map(x=>[x.profile,x.task,x.repeat+1,x.runtime,yes(x.pass),num(x.wall_s),num(x.estimated_api_usd,5)]));
+}
+table('paired',['模型','同題數','成功率變化','95% CI','合成資料'],
+ d.paired.map(x=>[x.profile,x.tasks,pct(x.delta),x.ci95?.map(pct).join(' ～ '),x.demo?'是':'否']));
+for(const k of ['model','family','source'])el(k).addEventListener('change',draw);
+draw();
+</script>

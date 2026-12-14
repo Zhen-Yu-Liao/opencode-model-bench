@@ -1,0 +1,12 @@
+{
+  "engine": "vllm",
+  "weights": "Qwen/Qwen2.5-1.5B-Instruct",
+  "served_name": "model-b",
+  "port": 8000,
+  "extra_args": [
+    "--max-model-len",
+    "4096",
+    "--gpu-memory-utilization",
+    "0.80"
+  ]
+}

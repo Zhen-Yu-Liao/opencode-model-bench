@@ -1,0 +1,18 @@
+{
+  "suite": "suites/smoke.jsonl",
+  "repeats": 1,
+  "timeout_s": 120,
+  "max_attempts": 24,
+  "profiles": [
+    {
+      "id": "demo-baseline",
+      "route": "demo",
+      "model": "demo/example"
+    },
+    {
+      "id": "demo-compare",
+      "route": "demo",
+      "model": "demo/example"
+    }
+  ]
+}

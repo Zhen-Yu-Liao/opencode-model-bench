@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+runs/
+.env
+.env.*
+.ipynb_checkpoints/
+node_modules/
+*.log
+configs/live.json
+configs/model_a.json
+configs/model_b.json
+suites/imported/

@@ -1,0 +1,26 @@
+{
+  "suite": "suites/smoke.jsonl",
+  "seed": 42,
+  "repeats": 1,
+  "timeout_s": 120,
+  "max_attempts": 36,
+  "profiles": [
+    {
+      "id": "model-a",
+      "route": "compatible",
+      "model": "bench-local/model-a",
+      "base_url_env": "BENCH_MODEL_A_URL"
+    },
+    {
+      "id": "model-b",
+      "route": "compatible",
+      "model": "bench-local/model-b",
+      "base_url_env": "BENCH_MODEL_B_URL"
+    },
+    {
+      "id": "gpt-plan",
+      "route": "subscription",
+      "model": "openai/REPLACE_WITH_MODEL_FROM_CLI"
+    }
+  ]
+}

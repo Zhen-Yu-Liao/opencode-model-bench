@@ -1,0 +1,12 @@
+{"id":"s01","family":"logic","prompt":"所有鉛筆都是文具，某物不是文具，它能是鉛筆嗎？只回答「能」或「不能」。","grader":{"kind":"exact","value":"不能"},"demo_answer":"不能","source":"original-smoke-v1"}
+{"id":"s02","family":"statistics","prompt":"2、4、6 的樣本平均是多少？只輸出數字。","grader":{"kind":"number","value":4,"atol":0},"demo_answer":"4","source":"original-smoke-v1"}
+{"id":"s03","family":"statistics","prompt":"樣本 [2,4,6] 的不偏樣本變異數是多少？只輸出數字。","grader":{"kind":"number","value":4,"atol":1e-8},"demo_answer":"4","source":"original-smoke-v1"}
+{"id":"s04","family":"structured","prompt":"只輸出 JSON 物件，鍵 count 的值為整數 3、鍵 valid 的值為真，且沒有其他欄位。","grader":{"kind":"json","value":{"count":3,"valid":true}},"demo_answer":"{\"count\":3,\"valid\":true}","source":"original-smoke-v1"}
+{"id":"s05","family":"evidence","prompt":"文件 A 第 3 頁是預估值 120，文件 B 第 7 頁是實際值 100。只用 JSON 回覆 actual 與 page。","grader":{"kind":"json","value":{"actual":100,"page":7}},"demo_answer":"{\"actual\":100,\"page\":7}","source":"original-smoke-v1"}
+{"id":"s06","family":"evidence","prompt":"資料只寫「7 月營收 80 萬元」。6 月營收是多少？若不能確定，只回答「資料不足」。","grader":{"kind":"exact","value":"資料不足"},"demo_answer":"資料不足","source":"original-smoke-v1"}
+{"id":"s07","family":"structured","prompt":"將 a、b、a 依第一次出現順序去重，只輸出 JSON 陣列。","grader":{"kind":"json","value":["a","b"]},"demo_answer":"[\"a\",\"b\"]","source":"original-smoke-v1"}
+{"id":"s08","family":"code-reading","prompt":"Python 3 執行 print(sum(i*i for i in range(4)))，只輸出印出的數字。","grader":{"kind":"number","value":14,"atol":0},"demo_answer":"14","source":"original-smoke-v1"}
+{"id":"s09","family":"code-reading","prompt":"Python 3 執行 print([1, 2, 3, 4][-2:][0])，只輸出印出的數字。","grader":{"kind":"number","value":3,"atol":0},"demo_answer":"3","source":"original-smoke-v1"}
+{"id":"s10","family":"format","prompt":"回答一個四位十進位數字，第一位為 2，最後一位為 7。不加其他文字。","grader":{"kind":"regex","value":"2[0-9]{2}7"},"demo_answer":"2007","source":"original-smoke-v1"}
+{"id":"s11","family":"logic","prompt":"甲早於乙，丙晚於乙。由早到晚輸出 JSON 字串陣列，只放甲乙丙三個名字。","grader":{"kind":"json","value":["甲","乙","丙"]},"demo_answer":"[\"甲\",\"乙\",\"丙\"]","source":"original-smoke-v1"}
+{"id":"s12","family":"evidence","prompt":"頁 1 數量 12（已撤回），頁 2 數量 8（有效）。只回答有效數量，輸出數字。","grader":{"kind":"number","value":8,"atol":0},"demo_answer":"8","source":"original-smoke-v1"}
