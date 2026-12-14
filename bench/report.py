@@ -85,7 +85,7 @@ def write(out, rows, baseline, root=None, expected=None, probes=()):
     (out / "summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     columns = ["task", "profile", "repeat", "source", "family", "runtime", "pass",
                "wall_s", "estimated_api_usd", "is_demo", "attempt_id", "grader_sha256", "model_id",
-               "model_version", "hardware_label", "run_id", "cli_first_event_s", "cli_first_visible_event_s"]
+               "model_version", "run_tag", "hardware_label", "run_id", "cli_first_event_s", "cli_first_visible_event_s"]
     with (out / "attempts.csv").open("w", encoding="utf-8", newline="") as dest:
         writer = csv.DictWriter(dest, columns, extrasaction="ignore")
         writer.writeheader()

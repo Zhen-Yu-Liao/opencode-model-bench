@@ -29,6 +29,12 @@ python -m bench run --config configs/experiment.json --profile qwen-t4-default \
 - HTML 不放 prompt、答案和 trace。每次的 `events.jsonl`、prompt、答案、stderr、硬體取樣及可取得的 OpenCode `session.json` 在私有結果目錄。匯出已遮罩已知環境憑證，但仍可能有敏感內容，不要分享完整 store 或 telemetry 路徑。CLI 第一個可見文字事件含 harness 延遲，**不是模型 TTFT**。引擎階段 tok/s 等用獨立探針，將其 JSON 用 `report --probe path.json` 加進報告。
 - 重建報告時用同一套 `--config`、`--store`、`--out`，把 `run` 換成 `report` 即可。可從舊平面結果目錄讀舊紀錄，但 v0.3 不將舊 run 自動改寫成新版本。
 
+### 進度與結果命名（v0.3.1）
+
+執行時直接看 Colab cell 輸出，例如 `qwen3.8-27b-v2-t4 [##########..........] 6/12`。暖機單列；斷線續跑先顯示已有檢查點的數量，基礎設施錯誤會明確停住。每輪另存 `progress.jsonl`（起訖、題號、重試／停止狀態），可和逐題的原生 session、prompt、答案、事件與 stderr 一起留在私人 Drive。強制斷線時，尚未存好的當題 trace 仍可能遺失。
+
+報告標籤與新 run 資料夾使用 `model-version-gpu`，例如 `qwen3.8-27b-v2-t4`；同配置重跑只用短 run ID 區別，不升版。硬體未回報時固定寫 `gpu-unknown`。舊資料夾不搬、不改名，重新出報告時套用新標籤，也不用重跑題目。
+
 ### Colab Compute Units（選用）
 
 先在已登入、可信的機器執行 [Google 官方 Colab CLI 的 `colab usage`](https://github.com/googlecolab/google-colab-cli/blob/main/docs/04_automation_and_utility.md#5-compute-unit-usage-colab-usage)，核對帳戶餘額與 Web UI 相符。能在執行 benchmark 的同個環境讀取時，給 `run` 或 `bench.managed` 加 `--cu`。基準跑題前後會自動保存帳戶快照。Web Colab 不會自動拿到你本機 CLI 的登入狀態，別把憑證搬進 VM；無法讀取時 benchmark 照跑，CU 顯示 N/A。

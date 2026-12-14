@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bench import cu, data, report, run, storage
+from bench import cu, data, names, report, run, storage
 
 
 class WorkflowV03(unittest.TestCase):
@@ -49,6 +49,36 @@ class WorkflowV03(unittest.TestCase):
             self.assertTrue(run.run_plan(data.experiment(config), root, "demo-baseline", demo=True))
             self.assertEqual(len(list(root.glob("models/*/v*/runs/*/attempts/*.json"))), 12)
             self.assertEqual(saved.stat().st_mtime_ns, before)
+
+    def test_live_labels_and_progress_resume_legacy_folder(self):
+        spec = {"id": "qwen-local", "route": "compatible", "model": "bench-local/Qwen3.8:27B"}
+        self.assertEqual(names.tag(spec, "v2", {"gpus": [{"name": "NVIDIA Tesla T4"}]}),
+                         "qwen3.8-27b-v2-t4")
+        self.assertEqual(names.tag(spec, "v2", {"gpus": []}), "qwen3.8-27b-v2-gpu-unknown")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = data.ROOT / "configs/demo.json"
+            old_dir = storage.run_dir
+            with patch.object(storage, "run_dir", side_effect=lambda model, s, new, _: old_dir(model, s, new)):
+                run.run_plan(data.experiment(config), root, "demo-baseline", demo=True)
+            manifest, = root.glob("models/*/v*/runs/*/run.json")
+            index, = root.glob("models/*/v*/latest/*.json")
+            previous = data.load(index)
+            previous.pop("folder")
+            data.save(index, previous)
+            attempts = {f: f.stat().st_mtime_ns for f in manifest.parent.glob("attempts/*.json")}
+            with patch("builtins.print") as console:
+                run.run_plan(data.experiment(config), root, "demo-baseline", demo=True)
+                self.assertIn("12/12", str(console.call_args_list[-1]))
+            self.assertEqual(len(list(root.glob("models/*/v*/runs/*/run.json"))), 1)
+            self.assertEqual(attempts, {f: f.stat().st_mtime_ns for f in attempts})
+            events = data.jsonl(manifest.parent / "progress.jsonl")
+            self.assertEqual(events[-2]["event"], "resume")
+            self.assertEqual(events[-1]["checkpointed"], 12)
+            plan = data.experiment(config)
+            self.assertTrue(all(r["run_tag"] == "demo-baseline-v1-demo" for r in report.collect(root, plan[2])))
+            run.run_plan(plan, root, "demo-baseline", demo=True, new=True)
+            self.assertEqual(len(list(root.glob("models/*/v*/runs/demo-baseline-v1-demo--*/run.json"))), 1)
 
     def test_checkpoint_retry_and_trace_privacy(self):
         with tempfile.TemporaryDirectory() as tmp:

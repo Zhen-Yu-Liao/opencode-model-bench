@@ -1,14 +1,21 @@
 """Scope results by run; keep legacy flat v0.2 folders readable."""
+from . import names
 from .data import digest, load
 
 
 def group(m):
-    return f"{m['profile']}-{m['version']} · {m['runtime']['label']} · {m['run_id'][:8]}"
+    return f"{m['run_tag']} · {m['run_id'][:8]}"
 
 
 def manifests(root):
-    return sorted(((f.parent, load(f)) for f in root.glob("models/*/v*/runs/*/run.json")),
-                  key=lambda x: x[1]["started_unix"])
+    items = []
+    for f in root.glob("models/*/v*/runs/*/run.json"):
+        m = load(f)
+        if not m.get("run_tag"):
+            model = load(f.parents[2] / "model.json")["settings"]
+            m["run_tag"] = names.tag({**model, "id": m["profile"]}, m["version"], m["runtime"])
+        items.append((f.parent, m))
+    return sorted(items, key=lambda x: x[1]["started_unix"])
 
 
 def legacy_keys(out):
@@ -36,7 +43,7 @@ def sources(root):
             f = dest / "attempts" / (e["attempt_id"] + ".json")
             if f.is_file():
                 yield f, {"profile": group(m), "model_id": m["profile"],
-                          "model_version": m["version"], "run_id": m["run_id"],
+                          "model_version": m["version"], "run_id": m["run_id"], "run_tag": m["run_tag"],
                           "hardware_label": m["runtime"]["label"]}
 
 

@@ -1,5 +1,6 @@
 """Immutable model revisions and per-question checkpoints for a single writer."""
 import platform
+import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -46,19 +47,24 @@ def machine(profile):
             "runner_cpu_count": hardware.cpu_count(), "runner_ram_mib": hardware.total_ram()}
 
 
-def run_dir(model, spec, new=False):
+def run_dir(model, spec, new=False, tag=None):
     key = data.digest(spec)
     pointer = model / "latest" / (key + ".json")
     if not new and pointer.is_file():
-        run_id = data.ident(data.load(pointer)["run_id"])
-        dest = model / "runs" / run_id
+        prior = data.load(pointer)
+        folder = prior.get("folder", prior["run_id"])
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", folder):
+            raise ValueError("Invalid run folder in checkpoint index")
+        dest = model / "runs" / folder
         if data.load(dest / "run.json")["fingerprint"] != key:
             raise ValueError("Run index does not match its manifest")
         return dest
     run_id = uuid4().hex[:12]
-    dest = model / "runs" / run_id
-    data.save(dest / "run.json", {**spec, "fingerprint": key, "run_id": run_id, "started_unix": time()})
-    data.save(pointer, {"run_id": run_id})
+    folder = f"{tag}--{run_id}" if tag else run_id
+    dest = model / "runs" / folder
+    data.save(dest / "run.json", {**spec, "fingerprint": key, "run_id": run_id,
+                                "run_tag": tag, "started_unix": time()})
+    data.save(pointer, {"run_id": run_id, "folder": folder})
     return dest
 
 

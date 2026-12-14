@@ -1,16 +1,14 @@
 import os
 import time
-from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from . import data, hardware, observed, opencode, storage
+from . import data, hardware, names, observed, opencode, storage
 from .events import estimated_cost, TOKEN_KEYS
+from .progress import Progress
 
-CODE = data.digest([(p.name, p.read_text(encoding="utf-8"))
-                    for p in sorted(Path(__file__).parent.glob("*.py"))
-                    if p.name in {"data.py", "events.py", "hardware.py", "observed.py", "opencode.py",
-                                  "run.py", "storage.py", "session.py"}])
+# Bump when inference/measurement semantics change, not for output naming or UI.
+CODE = "c9a56a28980013e24bbe7868664195b3d0d477c0b87a00308779c88a5a1c3aa4"
 RETRYABLE = {"auth", "quota", "infra_error", "interrupted"}
 WARMUP = "Return exactly the word READY. Do not use tools."
 
@@ -57,11 +55,14 @@ def run_profile(plan, output, name, exe, retry, new):
             "runner_sha256": CODE, "opencode_version": opencode.VERSION, "sample_ms": c["sample_ms"],
             "model_fingerprint": data.load(model / "model.json")["fingerprint"],
             "phase_policy": "one warmup per invocation; single concurrency"}
-    dest = storage.run_dir(model, spec, new)
+    tag = names.tag(p, model.name, runtime)
+    dest = storage.run_dir(model, spec, new, tag)
     jobs = list(pending(dest, expected, retry))
+    bar = Progress(dest / "progress.jsonl", tag, len(expected), len(jobs))
+    bar.record("resume" if bar.done else "start", "resuming" if bar.done else "starting")
     if not jobs:
+        bar.record("complete", "all attempts already checkpointed")
         return True
-    print(f"{name}-{model.name} · {runtime['label']} · {dest.name}", flush=True)
     segment = dest / "segments" / (uuid4().hex + ".json")
     timings = {"started_unix": time.time(), "warmup_wall_s": None, "formal_wall_s": None,
                "managed_start_to_ready_s": c.get("managed_start_to_ready_s"),
@@ -70,24 +71,36 @@ def run_profile(plan, output, name, exe, retry, new):
     samples = p["route"] == "compatible" and hardware.local_endpoint(opencode.endpoint_for(p))
     try:
         if exe:
+            bar.record("warmup_start", "warming up (not graded)")
             with TemporaryDirectory(prefix="bench-warmup-") as tmp:
                 log = Path(tmp)
                 warm = opencode.run(exe, p, WARMUP, c["timeout_s"], log)
                 storage.checkpoint(dest / "warmups", segment.stem, log, warm)
                 timings.update({"warmup_wall_s": warm["wall_s"], "warmup_status": warm["runtime"]})
                 data.save(segment, timings)
+                bar.record("warmup_end", f"warmup: {warm['runtime']}", status=warm["runtime"])
                 if warm["runtime"] in RETRYABLE or warm["runtime"] == "timeout":
-                    print("Warmup stopped before grading. Check the private warmup trace.", flush=True)
+                    bar.record("blocked", "warmup stopped; check private trace", status=warm["runtime"])
                     return False
         start = time.perf_counter()
         try:
             for job in jobs:
-                if not run_job(exe, p, c, tasks[job["task"]], job, dest, samples):
+                label = f"{job['task']} repeat {job['repeat'] + 1}"
+                bar.record("attempt_start", f"running {label}", job)
+                status = run_job(exe, p, c, tasks[job["task"]], job, dest, samples)
+                if status in RETRYABLE:
+                    bar.record("blocked", f"{label}: {status}; fix and use --retry-infra", job, status)
                     return False
+                bar.done += 1
+                bar.record("attempt_saved", f"{label}: {status}", job, status)
         finally:
             timings["formal_wall_s"] = time.perf_counter() - start
+    except BaseException as exc:
+        bar.record("stopped", type(exc).__name__, status=type(exc).__name__)
+        raise
     finally:
         data.save(segment, {**timings, "finished_unix": time.time()})
+    bar.record("complete", "all attempts checkpointed")
     return True
 
 
@@ -103,11 +116,7 @@ def run_job(exe, p, c, task, job, dest, samples):
                        "sent_unix": sent_at, "cu_window_id": c.get("cu_window_id"), "prompt_sha256": data.digest(task["prompt"]),
                        "is_demo": not exe, "estimated_api_usd": estimated_cost(p, result["tokens"])})
         storage.checkpoint(dest, key, logs, result)
-    print(f"{job['profile']}/{job['task']}/{job['repeat']}: {result['runtime']}", flush=True)
-    if result["runtime"] in RETRYABLE:
-        print("Stopped after infrastructure error or interruption. Use --retry-infra.", flush=True)
-        return False
-    return True
+    return result["runtime"]
 
 
 def run_plan(plan, output, selected=None, retry_infra=False, demo=False, new=False):
@@ -116,7 +125,9 @@ def run_plan(plan, output, selected=None, retry_infra=False, demo=False, new=Fal
     if any((profiles[n]["route"] == "demo") != demo for n in names):
         raise ValueError("Demo and live routes must be run separately")
     exe = None if demo else opencode.binary()
-    for n in names:
+    for i, n in enumerate(names, 1):
+        if len(names) > 1:
+            print(f"Model {i}/{len(names)}: {n}", flush=True)
         p = profiles[n]
         if exe:
             opencode.config(p)

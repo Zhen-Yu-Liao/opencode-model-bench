@@ -4,7 +4,7 @@ from collections import defaultdict
 from .events import TOKEN_KEYS
 
 FIELDS = ("attempt_id", "profile", "task", "repeat", "runtime", "wall_s", "event_steps",
-          "usage_source", "model_id", "model_version", "run_id", "hardware_label",
+          "usage_source", "model_id", "model_version", "run_tag", "run_id", "hardware_label",
           "cli_first_event_s", "cli_first_visible_event_s", "native_session", *TOKEN_KEYS, "sample_interval_ms", "sample_count", "host_ram_peak_mib",
           "max_device_vram_mib", "max_device_gpu_busy_pct", "trace_dir")
 
