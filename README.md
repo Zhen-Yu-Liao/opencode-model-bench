@@ -2,6 +2,41 @@
 
 以同一版 OpenCode 比較模型的正確率、端到端時間與用量，另用獨立探針測相容端點的串流效能。從零製作，未使用舊 runner。Python 3.11+；CPU 分析和合成測試只用標準函式庫。
 
+## v0.3：從空白 Colab 開始
+
+```python
+!git clone https://github.com/Zhen-Yu-Liao/opencode-model-bench.git /content/opencode-model-bench
+%cd /content/opencode-model-bench
+!python -m bench demo --out runs/demo
+```
+
+真實評測：先用你自己的 notebook／腳本把 Ollama 或 vLLM 啟動，確認 API 可達並裝好 OpenCode 2.5.1。複製 `configs/experiment.example.json` 與需要的 `*.local.json`，改主檔的 `models` 路徑及各模型參數；啟動在不同 VM 的模型不能填 `localhost`。在可信的 Colab notebook 掛載自己的 Drive，再跑：
+
+```python
+from google.colab import drive
+drive.mount('/content/drive')
+```
+
+```bash
+python -m bench run --config configs/experiment.json --profile qwen-t4-default \
+  --store /content/drive/MyDrive/OpenCodeBench-private --out runs/current
+```
+
+`--store` 是私人的版本帳本和原始資料；`--out` 是報表輸出。Notebook 的 `USE_PRIVATE_DRIVE=True` 會使用上述路徑。重新開 Colab 後用相同 store 和設定，會跳過已寫入檢查點的題；要同設定完整再跑，才加 `--new-run`。不要同時開兩個 writer。硬斷線可能遺失正在執行／尚未寫完的那題；Drive 自身同步或配額失敗也不保證保存。
+
+- 同一 model ID 改權重、請求參數、量化或引擎版本，會另建 `models/<model-id>/v2/`；改回已知設定會回到原版。GPU、runner、題序、repeat 等是 run 的識別，不是模型版號。報表以版本、硬體及 run ID 分開，不把 T4 和 L4 的速度混算。只有使用者宣告的遠端生效值不標成已驗證。
+- 每次有未完成題目才暖機一次，暖機不計分。托管 vLLM 另記啟動至 API 可用時間，接外部已啟動的服務則沒有這個值。答錯與逾時留在紀錄；驗證、額度、基礎設施錯誤或手動中斷用 `--retry-infra`，舊結果和 trace 不覆寫。只改 grader 就下 `report`，不呼叫模型。
+- HTML 不放 prompt、答案和 trace。每次的 `events.jsonl`、prompt、答案、stderr、硬體取樣及可取得的 OpenCode `session.json` 在私有結果目錄。匯出已遮罩已知環境憑證，但仍可能有敏感內容，不要分享完整 store 或 telemetry 路徑。CLI 第一個可見文字事件含 harness 延遲，**不是模型 TTFT**。引擎階段 tok/s 等用獨立探針，將其 JSON 用 `report --probe path.json` 加進報告。
+- 重建報告時用同一套 `--config`、`--store`、`--out`，把 `run` 換成 `report` 即可。可從舊平面結果目錄讀舊紀錄，但 v0.3 不將舊 run 自動改寫成新版本。
+
+### Colab Compute Units（選用）
+
+先在已登入、可信的機器執行 [Google 官方 Colab CLI 的 `colab usage`](https://github.com/googlecolab/google-colab-cli/blob/main/docs/04_automation_and_utility.md#5-compute-unit-usage-colab-usage)，核對帳戶餘額與 Web UI 相符。能在執行 benchmark 的同個環境讀取時，給 `run` 或 `bench.managed` 加 `--cu`。基準跑題前後會自動保存帳戶快照。Web Colab 不會自動拿到你本機 CLI 的登入狀態，別把憑證搬進 VM；無法讀取時 benchmark 照跑，CU 顯示 N/A。
+
+在本機操作官方 CLI 的情況，也能用 `python -m bench.cu --store /path/to/private-results --scope colab -- colab exec -s SESSION -f run_benchmark.py` 從外部包住明確指定的 Colab 命令。這條指令只在本機私有目錄留下 `billing/`，若要合進 Web 報表，只需搬該目錄的計量 JSON，不搬憑證。
+
+CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳。只有前後都見到一台 VM、正的穩定費率、帳戶差額無明顯矛盾時，才用「費率 × 區間」估算。可能延遲扣帳，也無法排除區間內短暫變動；多模型同窗只列整窗。安裝、首次下載請在計量前做完，暖機含在內；管控 vLLM 另記啟動到 API 可用時間（包含服務準備工作，非引擎純載入計時）。
+
 ## 60 秒：本機或 Colab CPU
 
 ```bash
@@ -9,7 +44,7 @@ python -m unittest discover -s tests -v
 python -m bench demo --out runs/demo
 ```
 
-開啟 `runs/demo/report.html`；另有 `attempts.csv`、`summary.json`。Demo 是固定假回答，用於驗證軟體，不是任何模型的分數。Colab 可開 `notebooks/benchmark.ipynb`；在 runtime clone 私人 repo（用自己的 GitHub 驗證），或解壓程式碼 ZIP，再檢查 notebook 的 `ROOT`。不需把帳密放進 cell、網址或 Drive。
+開啟 `runs/demo/report.html`；另有 `attempts.csv`、`summary.json`。Demo 是固定假回答，用於驗證軟體，不是任何模型的分數。Colab 可先 clone 公開 repo，再開 `notebooks/benchmark.ipynb` 並檢查 notebook 的 `ROOT`。不需把帳密放進 cell、網址或 Drive。
 
 ## 用 OpenCode 跑模型
 
@@ -26,7 +61,7 @@ python -m bench run --config configs/live.json --profile model-a --out runs/curr
 python -m bench report --config configs/live.json --out runs/current --baseline model-a
 ```
 
-每次嘗試做原子存檔；相同實驗重下同一指令會跳過已完成的題。額度、驗證或其他服務錯誤會停下，排除障礙後用 `--retry-infra`。先從一題測通，`max_attempts` 限制計畫次數，不是 provider 呼叫或美元硬上限。不同 suite 用不同輸出目錄；同一輸出目錄勿同時執行兩個 writer。可以把不同機器的 `attempts/` 和 `manifests/` 複製到同一結果目錄（profile ID、題庫、邏輯與執行條件須對應）；只分析無須重新連線。修改評分後用 `report`，不會再消耗模型額度。
+每次嘗試做原子存檔；相同實驗重下同一指令會跳過已完成的題。額度、驗證或其他服務錯誤會停下，排除障礙後用 `--retry-infra`。先從一題測通，`max_attempts` 限制計畫次數，不是 provider 呼叫或美元硬上限。不同 suite 用不同輸出目錄；同一輸出目錄勿同時執行兩個 writer。不同機器改用同一個私人 store，共用版本帳本而不混合硬體；只分析無須重新連線。修改評分後用 `report`，不會再消耗模型額度。
 
 v0 預設禁止工具，僅對可信、合成或公開題目使用。OpenCode permissions 不是 OS sandbox；不要掛載整個個人 Drive，也不要用公司裝置的管理設定去做可公開的實驗。不執行模型生成的程式。相容端點的 key 由環境讀取，trace 仍可能包含敏感資料；只分享審查過的報表及 CSV。
 
@@ -34,7 +69,7 @@ v0 預設禁止工具，僅對可信、合成或公開題目使用。OpenCode pe
 
 - `model_a.ipynb`／`model_b.ipynb`：將 `configs/model_a.example.json`／`model_b.example.json` 複製去掉 `.example`，各自改權重版本、KV cache、context、vLLM 參數；預設只是配置範例，請先按實際 GPU 安裝適用的 vLLM。
 - 如果兩個範例用同一款模型，是為了健檢；要比較 A/B 請把其中一個改成另一款模型或部署條件。
-- `benchmark.ipynb` 的 `sequential_gpu` 會在同一個 runtime 依序啟動 A、評測、確實清掉服務，再啟動 B。這三個 notebook 使用同一份 Python 模組，不複製 runner。
+- `benchmark.ipynb` 的 `managed_vllm`（`PROFILE = None` 時） 會在同一個 runtime 依序啟動 A、評測、確實清掉服務，再啟動 B。這三個 notebook 使用同一份 Python 模組，不複製 runner。
 - 不同 Colab VM 的 localhost 不共用。只分析時可用 CPU，將結果目錄搬進 notebook，設 `report_only`。長實驗可在 `OUT` 指向自己允許的持久目錄或定期存檔，Colab 斷線時不會把已完成資料留在一台消失的 VM。
 
 ## 公開題目、探針和統計
@@ -53,7 +88,7 @@ python -m bench.probe --config configs/live.json --profile model-a \
 
 專案內附 [Ponytail 技能](https://github.com/DietrichGebert/ponytail) 和原授權；不依賴外部 agent hooks。CI 對第一方程式檔和 notebook 檢查 150 行限制。
 
-## v0.2：每個模型一份設定，實驗只選檔案
+## 設定參考：每個模型一份 JSON
 
 複製 `configs/experiment.example.json` 為 `configs/experiment.json`。主檔放題包、`repeats`、題序 `seed`、timeout 和 `models` 對照表。模型 JSON 路徑相對主檔位置；對照表的 key 就是結果上的 profile ID。可把範例模型檔複製成 `*.local.json` 再改。v0.1 的 `profiles` 陣列仍可跑，不需重做舊報告。
 
@@ -71,9 +106,9 @@ python -m bench run --config configs/experiment.json --profile qwen-t4-default -
 python -m bench.archive runs/qwen-v02
 ```
 
-A/B 版本請用不同 ID（例如 `qwen-fp16-v1`、`qwen-int4-v1`）並固定其他條件。不同版本不要混用同一組名稱。若同時設定已啟動的兩組端點，兩組都可達時可省略 `--profile`；同一張 GPU 要依序開關模型時，跑一次一個 profile。vLLM 的可選自動啟動是 `python -m bench.managed --config configs/experiment.json --profile gemma-vllm --out runs/qwen-v02`，需先裝相容 vLLM、替換範例權重。Ollama 仍接已經開好的服務，不會幫你安裝或下載模型。
+要同時比較兩份設定可用兩個 ID；如果想沿同一個 ID 累積版本，依序修改同一份 JSON 並沿用相同的私人 store。若同時設定已啟動的兩組端點，兩組都可達時可省略 `--profile`；同一張 GPU 要依序開關模型時，跑一次一個 profile。vLLM 的可選自動啟動是 `python -m bench.managed --config configs/experiment.json --profile gemma-vllm --out runs/qwen-v02`，需先裝相容 vLLM、替換範例權重。Ollama 仍接已經開好的服務，不會幫你安裝或下載模型。
 
-Manifest 保留實際解開後的模型設定。可取得時另取 Ollama 版本／模型 digest、vLLM 版本和本機 GPU 型號；這些會納入重跑識別。雲端未提供模型 revision 或量化等生效值就不猜。新 runner 識別和 v0.1 不同；要保留基準，先使用新結果目錄。原始答案、prompt、stderr 和 OpenCode events 可在各次 trace 讀回；同一次重試以前的結果和 trace 不會被覆寫。
+版本帳本保留標準化的模型設定，run manifest 記錄各題識別、硬體與 runner。可取得時另取 Ollama 版本／模型 digest、vLLM 版本和本機 GPU 型號；這些會納入重跑識別。雲端未提供模型 revision 或量化等生效值就不猜。v0.3 的新 run 與歷史 v0.2 跑法分開。原始答案、prompt、stderr 和 OpenCode events 可在各次 trace 讀回；同一次重試以前的結果和 trace 不會被覆寫。
 
 `telemetry.csv` 匯出各 token 類別、OpenCode 完成步數、抽樣峰值和 trace 路徑；報告給每類 token 的加總與資料覆蓋率。不要把 reasoning／cache 類重複加進 input/output，只有 OpenCode 明確回報的 total 才列 provider total。集成硬體記錄只對 loopback 端點，抽樣來源是整台主機 RAM、整卡 VRAM 與 GPU 忙碌率；共享機器可能包含別人的負載，取樣間也可能漏掉瞬間尖峰。遠端硬體留空。
 

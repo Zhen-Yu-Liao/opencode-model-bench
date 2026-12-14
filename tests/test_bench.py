@@ -68,7 +68,7 @@ class BenchTests(unittest.TestCase):
             def command(*args):
                 return subprocess.check_output([sys.executable, "-m", "bench", *args, "--out", td], text=True)
             self.assertIn("ok", command("demo"))
-            files = sorted((dest/"attempts").glob("*.json"))
+            files = sorted(dest.glob("models/*/v*/runs/*/attempts/*.json"))
             mtimes = [p.stat().st_mtime_ns for p in files]
             self.assertEqual(len(files), 24)
             self.assertEqual(command("demo").count("skip"), 24)

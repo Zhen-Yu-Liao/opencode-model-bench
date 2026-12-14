@@ -28,6 +28,9 @@ meter{width:88px;vertical-align:middle;margin-right:8px}
 <div class="scroll" id="summary"></div></section>
 <section><h2>同題配對差</h2><p>全題組結果，不受篩選影響。以題目為單位重抽，區間是探索性的 95% CI。</p><div class="scroll" id="paired"></div></section>
 <section><h2>Token 與資源紀錄</h2><p>各 token 欄獨立加總，括號是有資料的執行次數。reasoning 或快取可能與其他欄重疊。峰值是本機／整張卡的抽樣最大值，不是模型專用記憶體。</p><div class="scroll" id="telemetry"></div></section>
+<section><h2>各輪準備與評測時間</h2><p>外部已啟動的模型沒有載入時間；換 runtime 續跑會另記暖機。</p><div class="scroll" id="stages"></div></section>
+<section><h2>Colab Compute Units</h2><p>帳戶差額不是 Google 的單次扣帳。只有條件可用才用每小時速率估算，不拆分共用區間。</p><div class="scroll" id="cu"></div></section>
+<section><h2>階段效能探針</h2><p>直接量引擎，與 OpenCode 正式題不同。沒有引擎回報的欄位留空。</p><div class="scroll" id="probes"></div></section>
 <section><h2>逐次結果</h2><p>API 成本是估算；訂閱或未知費率不標成零。HTML 不含回答原文或 trace。</p><div class="scroll" id="rows"></div></section>
 </div>
 </main>
@@ -65,11 +68,12 @@ for(const [id,key] of [['model','profile'],['family','family'],['source','source
 const filter=x=>(!el('model').value||x.profile===el('model').value)&&
  (!el('family').value||x.family===el('family').value)&&(!el('source').value||x.source===el('source').value);
 function draw(){
- table('summary',['模型','來源','能力','通過／已評分','總次數','成功率','中位秒數','p95 秒數','USD／通過'],
+ table('summary',['模型','來源','能力','通過／已評分','總次數','成功率','中位秒數','首個 CLI 文字（中位秒）','p95 秒數','USD／通過','未通過／錯誤'],
  d.summary.filter(filter).map(x=>[x.profile,x.source,x.family,x.passed+'/'+x.scored,x.attempts,bar(x.pass_rate),
- num(x.median_s),num(x.p95_s),num(x.usd_per_pass,5)]));
- table('rows',['模型','題目','重複','執行狀態','評分','秒數','估算 USD'],
- d.rows.filter(filter).map(x=>[x.profile,x.task,x.repeat+1,x.runtime,yes(x.pass),num(x.wall_s),num(x.estimated_api_usd,5)]));
+ num(x.median_s),num(x.median_cli_visible_s),num(x.p95_s),num(x.usd_per_pass,5),
+ Object.entries(x.failures??{}).map(([k,v])=>k+': '+v).join('、')||'無']));
+ table('rows',['模型','題目','重複','執行狀態','評分','秒數','首個 CLI 文字（秒）','估算 USD'],
+ d.rows.filter(filter).map(x=>[x.profile,x.task,x.repeat+1,x.runtime,yes(x.pass),num(x.wall_s),num(x.cli_first_visible_event_s),num(x.estimated_api_usd,5)]));
 }
 const usage=(r,k)=>{
  const c=r.token_categories[k]; return c?.sum_reported==null?'N/A':c.sum_reported+' ('+c.observed_attempts+'/'+r.attempts+')';
@@ -77,6 +81,14 @@ const usage=(r,k)=>{
 table('telemetry',['模型','input','output','reasoning','快取讀','快取寫','回報 total','RAM MiB','VRAM MiB','GPU %'],
  (d.telemetry??[]).map(x=>[x.profile,...['input','output','reasoning','cache_read','cache_write','provider_total'].map(k=>usage(x,k)),
  num(x.host_ram_peak_mib,0),num(x.max_device_vram_mib,0),num(x.max_device_gpu_busy_pct,0)]));
+table('stages',['模型／版本／run','啟動至可用（秒）','暖機（秒）','暖機狀態','正式階段（秒）'],
+ (d.stages??[]).map(x=>[x.profile,num(x.managed_start_to_ready_s),num(x.warmup_wall_s),x.warmup_status,num(x.formal_wall_s)]));
+table('cu',['區間','模型','秒數','帳戶差額','估算 CU','估算 CU／通過','說明'],
+ (d.cu_windows?.length?d.cu_windows:[{window_id:"N/A",profiles:[],reason:"未啟用 CU 量測"}]).map(x=>[x.window_id,x.profiles.join('、'),num(x.elapsed_s),num(x.account_delta_cu,4),
+ num(x.cu_estimated,4),num(x.cu_estimated_per_pass,4),x.reason??x.source]));
+table('probes',['設定','傳輸','樣本','併發','首個文字秒數','引擎 TTFT 秒數','queue 秒數','prefill tok/s','decode tok/s'],
+ (d.probes??[]).map(x=>[x.profile,x.transport,x.samples,x.concurrency,num(x.visible_s,3),num(x.ttft_s,3),
+ num(x.queue_s,3),num(x.prefill_tok_s),num(x.decode_tok_s)]));
 table('paired',['模型','同題數','成功率變化','95% CI','合成資料'],
  d.paired.map(x=>[x.profile,x.tasks,pct(x.delta),x.ci95?.map(pct).join(' ～ '),x.demo?'是':'否']));
 for(const k of ['model','family','source'])el(k).addEventListener('change',draw);

@@ -1,16 +1,16 @@
 import json
 import os
-import shutil
 import signal
 import subprocess
-import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
+from uuid import uuid4
 
-from .data import experiment, load, save
+from . import cu, report, report_runs, run, storage
+from .data import experiment, load
 
 
 def ready(url, model):
@@ -63,29 +63,31 @@ def serve(deployment_file, log, timeout=360):
                 proc.wait()
 
 
-def run_local(deployment_file, profile, config, out):
-    cfg, profiles, _, _ = experiment(config)
-    cfg.pop("models", None)
-    cfg["profiles"] = list(profiles.values())
+def run_local(deployment_file, profile, config, out, store=None, track_cu=False, retry=False, new=False):
+    plan = experiment(config)
+    cfg, profiles, tasks, _ = plan
     deployment = load(deployment_file)
     chosen = profiles[profile]
     if chosen["route"] != "compatible":
         raise ValueError("Managed GPU profiles must use the compatible route")
     chosen["engine"] = deployment["engine"]
-    chosen.setdefault("base_url_env", "BENCH_MANAGED_ENDPOINT")
     if chosen["model"].split("/", 1)[1].split("#")[0] != deployment["served_name"]:
         raise ValueError("Profile model ID must match served_name")
     chosen["deployment_requested"] = deployment
-    if shutil.which("nvidia-smi"):
-        gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
-                             capture_output=True, text=True, check=False)
-        chosen["observed_gpu"] = gpu.stdout.strip() or None
-    if shutil.which("vllm"):
-        engine = subprocess.run(["vllm", "--version"], capture_output=True, text=True, check=False)
-        chosen["observed_engine"] = (engine.stdout.strip() or None) if engine.returncode == 0 else None
-    locked = Path(out) / f"model-profile-{profile}.json"
-    save(locked, cfg)
-    with serve(deployment_file, Path(out) / f"{profile}-serve.log") as url:
-        env = {**os.environ, chosen["base_url_env"]: url}
-        subprocess.run([sys.executable, "-m", "bench", "run", "--profile", profile,
-                        "--config", str(locked), "--out", str(out)], env=env, check=True)
+    root = storage.root_for(out, store)
+    log = root / "launches" / f"{profile}-{uuid4().hex}.log"
+    with ExitStack() as metering:
+        window_id = metering.enter_context(cu.measure(root, track_cu, [profile]))
+        start = time.perf_counter()
+        with serve(deployment_file, log) as url:
+            cfg["managed_start_to_ready_s"] = time.perf_counter() - start
+            cfg["cu_window_id"] = window_id
+            chosen["base_url"] = url
+            chosen.pop("base_url_env", None)
+            try:
+                ok = run.run_plan(plan, root, profile, retry, new=new)
+            finally:
+                metering.close()
+    report.write(Path(out), report.collect(root, tasks), profile, root=root,
+                 expected=report_runs.expected(root, tasks))
+    return ok

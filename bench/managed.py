@@ -12,6 +12,10 @@ def main():
     cli.add_argument("--config", required=True)
     cli.add_argument("--out", required=True)
     cli.add_argument("--profile")
+    cli.add_argument("--store")
+    cli.add_argument("--cu", action="store_true")
+    cli.add_argument("--retry-infra", action="store_true")
+    cli.add_argument("--new-run", action="store_true")
     a = cli.parse_args()
     profiles = experiment(a.config)[1]
     for name in ([a.profile] if a.profile else profiles):
@@ -24,8 +28,10 @@ def main():
         with TemporaryDirectory() as work:
             deploy = Path(work) / "deployment.json"
             save(deploy, settings)
-            run_local(deploy, name, a.config, a.out)
+            if not run_local(deploy, name, a.config, a.out, a.store, a.cu, a.retry_infra, a.new_run):
+                return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

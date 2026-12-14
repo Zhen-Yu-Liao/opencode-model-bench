@@ -1,13 +1,12 @@
 import os
 import re
 import shutil
-import signal
 import subprocess
 import tempfile
 from pathlib import Path
-from time import perf_counter
 from urllib.parse import urlsplit
 
+from . import session
 from .data import save
 from .events import metrics, status, step_count
 
@@ -87,23 +86,7 @@ def run(path, p, prompt, timeout, logs):
             cmd.insert(2, "--thinking")
         if os.name == "nt":
             raise ValueError("Use Linux, Colab, or WSL for benchmark process isolation")
-        started = perf_counter()
-        with subprocess.Popen(cmd, cwd=work, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                              errors="replace") as proc:
-            try:
-                out, err = proc.communicate(timeout=timeout)
-                timed_out = False
-            except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                out, err = proc.communicate()
-                if isinstance(exc, KeyboardInterrupt):
-                    raise
-                timed_out = True
-        elapsed = round(perf_counter() - started, 4)
+        out, err, code, stopped, sid, timing = session.execute(cmd, work, env, timeout)
         ans, errors, tokens, invalid = metrics(out.splitlines())
         secrets = [v for k, v in env.items() if re.search(r"KEY|SECRET|TOKEN|PASSWORD", k, re.I) and len(v) > 6]
         logs.mkdir(parents=True, exist_ok=True)
@@ -111,8 +94,9 @@ def run(path, p, prompt, timeout, logs):
         (logs / "stderr.txt").write_text(clean_logs(err, secrets), encoding="utf-8")
         (logs / "prompt.txt").write_text(clean_logs(prompt, secrets), encoding="utf-8")
         (logs / "answer.txt").write_text(clean_logs(ans, secrets), encoding="utf-8")
-        return {"answer": clean_logs(ans, secrets), "tokens": tokens,
-                "runtime": "timeout" if timed_out else status(proc.returncode, errors, err, ans),
-                "invalid_event_lines": invalid, "wall_s": elapsed,
-                "exit_code": proc.returncode, "event_steps": step_count(out.splitlines()),
+        exported = session.export(path, sid, work, env, logs, lambda value: clean_logs(value, secrets))
+        return {"answer": clean_logs(ans, secrets), "tokens": tokens, **timing,
+                "runtime": stopped or status(code, errors, err, ans),
+                "invalid_event_lines": invalid, "native_session": exported,
+                "exit_code": code, "event_steps": step_count(out.splitlines()),
                 "usage_source": "opencode_step_finish"}

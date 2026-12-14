@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import data, opencode, report, run
+from . import cu, data, opencode, report, report_runs, run, storage
 from .import_public import fetch
 
 
@@ -13,7 +13,11 @@ def main():
     cli.add_argument("--config", default="configs/demo.json")
     cli.add_argument("--out", default="runs/local")
     cli.add_argument("--profile")
+    cli.add_argument("--store", help="Private persistent directory, e.g. a mounted Drive folder")
+    cli.add_argument("--new-run", action="store_true", help="Rerun without replacing old attempts")
+    cli.add_argument("--cu", action="store_true", help="Read account-level Google Colab CLI usage")
     cli.add_argument("--baseline")
+    cli.add_argument("--probe", action="append", default=[], help="Add a separate engine probe JSON to the report")
     cli.add_argument("--retry-infra", action="store_true")
     cli.add_argument("--take", type=int, default=12)
     cli.add_argument("--seed", type=int, default=42)
@@ -36,13 +40,22 @@ def main():
             if profiles[p]["route"] != "demo":
                 opencode.config(profiles[p])
         print("Binary and config validated. Run one known prompt to verify authentication and tools policy.")
-    elif a.cmd in {"run", "demo"}:
-        ok = run.run_plan(plan, out, a.profile, a.retry_infra, demo=a.cmd == "demo")
-        report.write(out, report.collect(out, tasks), a.baseline or ids[0])
-        return 0 if ok else 2
-    else:
-        stats = report.write(out, report.collect(out, tasks), a.baseline or ids[0])
+    elif a.cmd in {"run", "demo", "report"}:
+        root = storage.root_for(out, a.store)
+        if out.resolve() != root.resolve() and out.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Place the report outside the private store, or use the store root")
+        ok = True
+        if a.cmd != "report":
+            if a.cu and a.cmd == "demo":
+                cli.error("--cu only applies to live runs")
+            with cu.measure(root, a.cu, ids) as window_id:
+                if window_id:
+                    plan[0]["cu_window_id"] = window_id
+                ok = run.run_plan(plan, root, a.profile, a.retry_infra, demo=a.cmd == "demo", new=a.new_run)
+        stats = report.write(out, report.collect(root, tasks), a.baseline or ids[0],
+                             root=root, expected=report_runs.expected(root, tasks), probes=a.probe)
         print(f"{out / 'report.html'} ({stats['recorded']}/{stats['expected']} attempts)")
+        return 0 if ok else 2
     return 0
 
 

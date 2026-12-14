@@ -1,0 +1,91 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from bench import cu, data, report, run, storage
+
+
+class WorkflowV03(unittest.TestCase):
+    def test_version_revert_and_separate_gpu_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan = data.experiment(data.ROOT / "configs/demo.json")
+            p = plan[1]["demo-baseline"]
+            self.assertTrue(run.run_plan(plan, root, p["id"], demo=True))
+            self.assertTrue(run.run_plan(plan, root, p["id"], demo=True))
+            self.assertEqual(len(list(root.glob("models/*/v*/runs/*/run.json"))), 1)
+            p.update(notes="not a revision", rates_usd_per_m={"output": 1})
+            self.assertEqual(storage.revision(root, p).name, "v1")
+            p["revision"] = "new-weights"
+            self.assertTrue(run.run_plan(plan, root, p["id"], demo=True))
+            p.pop("revision")
+            self.assertEqual(storage.revision(root, p).name, "v1")
+            with patch.object(storage, "machine", return_value={"label": "other GPU"}):
+                self.assertTrue(run.run_plan(plan, root, p["id"], demo=True))
+            rows = report.collect(root, plan[2])
+            self.assertEqual(len(rows), 36)
+            self.assertEqual({r["model_version"] for r in rows}, {"v1", "v2"})
+            self.assertEqual(len({r["profile"] for r in rows}), 3)
+
+    def test_new_process_resumes_after_partial_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = data.ROOT / "configs/demo.json"
+            original = run.run_job
+            seen = []
+
+            def interrupted(*args):
+                if seen:
+                    raise KeyboardInterrupt
+                seen.append(args[4]["attempt_id"])
+                return original(*args)
+
+            with patch.object(run, "run_job", side_effect=interrupted):
+                with self.assertRaises(KeyboardInterrupt):
+                    run.run_plan(data.experiment(config), root, "demo-baseline", demo=True)
+            saved, = root.glob("models/*/v*/runs/*/attempts/*.json")
+            before = saved.stat().st_mtime_ns
+            self.assertTrue(run.run_plan(data.experiment(config), root, "demo-baseline", demo=True))
+            self.assertEqual(len(list(root.glob("models/*/v*/runs/*/attempts/*.json"))), 12)
+            self.assertEqual(saved.stat().st_mtime_ns, before)
+
+    def test_checkpoint_retry_and_trace_privacy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / "logs"
+            logs.mkdir()
+            (logs / "session.json").write_text('{"private": "payload"}')
+            attempt = {"runtime": "quota"}
+            storage.checkpoint(root, "abc", logs, attempt)
+            job = {"attempt_id": "abc", "profile": "p", "task": "s01", "repeat": 0}
+            self.assertEqual(list(run.pending(root, [job], False)), [])
+            self.assertEqual(list(run.pending(root, [job], True)), [job])
+            storage.checkpoint(root, "abc", logs, {"runtime": "ok"})
+            self.assertTrue((root / attempt["trace_dir"] / "session.json").is_file())
+            self.assertEqual(len(list((root / "prior/abc").glob("*.json"))), 1)
+            self.assertEqual(list(run.pending(root, [job], True)), [])
+
+    def test_cu_only_account_delta_or_eligible_estimate(self):
+        value = "Current balance: 123.45 compute units\nUsage rate: 6.25/hr\nActive assignments: 1\n"
+        fields = cu.parse(value)
+        self.assertEqual(fields["aggregate_cu_per_hr"], 6.25)
+        self.assertIsNone(cu.parse("Sign in first"))
+        a = {"status": "ok", **fields}
+        b = {**a, "balance_cu": 123.35}
+        self.assertAlmostEqual(cu.assess(a, b, 60)["cu_estimated"], 6.25 / 60)
+        for bad in ({**b, "assignments": 2}, {**b, "balance_cu": 100},
+                    {**b, "balance_cu": 300}, {"status": "cli_missing"}):
+            self.assertIsNone(cu.assess(a, bad, 60)["cu_estimated"])
+
+    def test_phase_probe_separate(self):
+        from bench.report_runs import probes
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "probe.json"
+            data.save(f, {"profile": "demo", "transport": "openai", "concurrency": 1,
+                          "rows": [{"status": "ok", "first_visible_text_s": 0.2,
+                                    "phases": {"queue_time_ms": 12, "decode_tok_s": 21}}]})
+            r = probes([f])[0]
+            self.assertIsNone(r["ttft_s"])
+            self.assertEqual(r["queue_s"], 0.012)
+            self.assertEqual(r["decode_tok_s"], 21)

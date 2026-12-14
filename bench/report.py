@@ -1,10 +1,10 @@
 import csv
 import json
 import random
-from collections import defaultdict
-from pathlib import Path
+from collections import Counter, defaultdict
 from statistics import mean, median
 
+from . import cu, report_runs
 from .data import ROOT, digest, load
 from .grade import score
 from .telemetry_csv import export
@@ -12,15 +12,18 @@ from .telemetry_csv import export
 
 def collect(out, tasks):
     rows = []
-    for file in sorted((out / "attempts").glob("*.json")):
+    code = (ROOT / "bench/grade.py").read_text(encoding="utf-8")
+    for file, group in report_runs.sources(out):
         a = load(file)
         t = tasks.get(a["task"])
         if not t or a["prompt_sha256"] != digest(t["prompt"]):
             continue
-        a["grader_sha256"] = digest([t["grader"], (ROOT / "bench/grade.py").read_text()])
+        a["grader_sha256"] = digest([t["grader"], code])
         a["pass"] = (score(t["grader"], a["answer"]) if a["runtime"] == "ok"
                      else False if a["runtime"] in {"timeout", "no_text"} else None)
-        rows.append(a)
+        if a.get("trace_dir"):
+            a["trace_dir"] = str((file.parent.parent / a["trace_dir"]).relative_to(out))
+        rows.append({**a, **group})
     return rows
 
 
@@ -56,31 +59,33 @@ def counts(rows):
         passed = sum(r["pass"] is True for r in valid)
         times = sorted(r["wall_s"] for r in rs if r["runtime"] == "ok" and r["wall_s"] is not None)
         cost = [r["estimated_api_usd"] for r in rs]
+        visible = [r["cli_first_visible_event_s"] for r in rs if r["runtime"] == "ok"
+                   and r.get("cli_first_visible_event_s") is not None]
         summaries.append({"profile": p, "source": src, "family": fam, "demo": demo, "attempts": len(rs),
                           "scored": len(valid), "passed": passed,
                           "pass_rate": passed / len(valid) if valid else None,
                           "median_s": median(times) if times else None,
+                          "median_cli_visible_s": median(visible) if visible else None,
+                          "failures": dict(Counter(r["runtime"] if r["runtime"] != "ok" else "wrong_answer"
+                                                   for r in rs if r["pass"] is not True)),
                           "p95_s": times[(95 * len(times) + 99) // 100 - 1] if len(times) >= 100 else None,
                           "usd_per_pass": sum(cost) / passed if passed and all(x is not None for x in cost) else None})
     return summaries
 
 
-def write(out, rows, baseline):
-    manifests = [load(f) for f in (out / "manifests").glob("*") if f.is_file() and not f.name.startswith(".")]
-    done_ids = {r["attempt_id"] for r in rows}
-    latest = {}
-    for m in sorted(manifests, key=lambda x: x["created_unix"]):
-        for expected in m["expected"]:
-            latest[(expected["profile"], expected["task"], expected["repeat"])] = expected["attempt_id"]
-    keep = set(latest.values()) if latest else done_ids
-    rows = [r for r in rows if r["attempt_id"] in keep]
+def write(out, rows, baseline, root=None, expected=None, probes=()):
+    root = out if root is None else root
+    baseline = report_runs.baseline_label(rows, baseline)
     results = {"summary": counts(rows), "paired": paired(rows, baseline),
-               "expected": len(keep), "recorded": len(rows), "baseline": baseline}
+               "expected": len(rows) if expected is None else expected, "recorded": len(rows),
+               "baseline": baseline, "cu_windows": cu.public_windows(root, rows),
+               "stages": report_runs.stage_times(root, rows), "probes": report_runs.probes(probes)}
     out.mkdir(parents=True, exist_ok=True)
     results["telemetry"] = export(out, rows)
     (out / "summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     columns = ["task", "profile", "repeat", "source", "family", "runtime", "pass",
-               "wall_s", "estimated_api_usd", "is_demo", "attempt_id", "grader_sha256"]
+               "wall_s", "estimated_api_usd", "is_demo", "attempt_id", "grader_sha256", "model_id",
+               "model_version", "hardware_label", "run_id", "cli_first_event_s", "cli_first_visible_event_s"]
     with (out / "attempts.csv").open("w", encoding="utf-8", newline="") as dest:
         writer = csv.DictWriter(dest, columns, extrasaction="ignore")
         writer.writeheader()

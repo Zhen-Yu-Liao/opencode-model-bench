@@ -1,0 +1,84 @@
+"""Scope results by run; keep legacy flat v0.2 folders readable."""
+from .data import digest, load
+
+
+def group(m):
+    return f"{m['profile']}-{m['version']} · {m['runtime']['label']} · {m['run_id'][:8]}"
+
+
+def manifests(root):
+    return sorted(((f.parent, load(f)) for f in root.glob("models/*/v*/runs/*/run.json")),
+                  key=lambda x: x[1]["started_unix"])
+
+
+def legacy_keys(out):
+    recorded = sorted((load(f) for f in (out / "manifests").glob("*") if f.is_file()
+                       and not f.name.startswith(".")), key=lambda x: x["created_unix"])
+    latest = {(e["profile"], e["task"], e["repeat"]): e["attempt_id"]
+              for m in recorded for e in m["expected"]}
+    return set(latest.values()) if recorded else {f.stem for f in (out / "attempts").glob("*.json")}
+
+
+def expected(root, tasks):
+    prompts = {k: digest(t["prompt"]) for k, t in tasks.items()}
+    return len(legacy_keys(root)) + sum(
+        sum(e["task"] in prompts and e.get("prompt_sha256", prompts[e["task"]]) == prompts[e["task"]]
+            for e in m["expected"]) for _, m in manifests(root))
+
+
+def sources(root):
+    keys = legacy_keys(root)
+    for f in sorted((root / "attempts").glob("*.json")):
+        if f.stem in keys:
+            yield f, {}
+    for dest, m in manifests(root):
+        for e in m["expected"]:
+            f = dest / "attempts" / (e["attempt_id"] + ".json")
+            if f.is_file():
+                yield f, {"profile": group(m), "model_id": m["profile"],
+                          "model_version": m["version"], "run_id": m["run_id"],
+                          "hardware_label": m["runtime"]["label"]}
+
+
+def stage_times(root, rows):
+    current_labels = {r["profile"] for r in rows}
+    result = []
+    for dest, m in manifests(root):
+        label = group(m)
+        if label not in current_labels and (dest / "attempts").exists():
+            continue
+        for f in sorted((dest / "segments").glob("*.json")):
+            a = load(f)
+            result.append({"profile": label, "warmup_wall_s": a.get("warmup_wall_s"),
+                           "warmup_status": a.get("warmup_status"),
+                           "formal_wall_s": a.get("formal_wall_s"),
+                           "managed_start_to_ready_s": a.get("managed_start_to_ready_s")})
+    return result
+
+
+def baseline_label(rows, baseline):
+    if any(r["profile"] == baseline for r in rows):
+        return baseline
+    # Earliest run of this model in the store is the default paired reference.
+    return next((r["profile"] for r in rows if r.get("model_id") == baseline), baseline)
+
+
+def probes(files):
+    from statistics import median
+    from .phases import nonnegative
+    result = []
+    for file in files:
+        obj = load(file)
+        rows = [r for r in obj["rows"] if r["status"] == "ok"]
+
+        def med(key, phase=True, divisor=1):
+            values = [nonnegative((r.get("phases") or {}).get(key) if phase else r.get(key)) for r in rows]
+            known = [v for v in values if v is not None]
+            return median(known) / divisor if known else None
+
+        result.append({"profile": obj["profile"], "transport": obj["transport"], "samples": len(rows),
+                       "concurrency": obj["concurrency"], "visible_s": med("first_visible_text_s", False),
+                       "ttft_s": med("time_to_first_token_ms", divisor=1000),
+                       "queue_s": med("queue_time_ms", divisor=1000),
+                       "prefill_tok_s": med("prefill_uncached_tok_s"), "decode_tok_s": med("decode_tok_s")})
+    return result

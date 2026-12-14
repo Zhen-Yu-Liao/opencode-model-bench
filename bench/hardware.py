@@ -95,3 +95,16 @@ class Sampler:
     def save(self, path):
         path.write_text("".join(json.dumps(x) + "\n" for x in self.rows), encoding="utf-8")
         return summarize(self.rows, self.ms)
+
+
+def total_ram():
+    try:
+        line = Path("/proc/meminfo").read_text().splitlines()[0]
+        return int(line.split()[1]) // 1024 if line.startswith("MemTotal:") else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def cpu_count():
+    import os
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
