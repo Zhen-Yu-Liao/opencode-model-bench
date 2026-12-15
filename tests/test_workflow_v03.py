@@ -80,6 +80,31 @@ class WorkflowV03(unittest.TestCase):
             run.run_plan(plan, root, "demo-baseline", demo=True, new=True)
             self.assertEqual(len(list(root.glob("models/*/v*/runs/demo-baseline-v1-demo--*/run.json"))), 1)
 
+    def test_live_route_warmup_and_question_both_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = data.ROOT / "suites/smoke.jsonl"
+            suite = root / "one.jsonl"
+            task = data.jsonl(source)[0]
+            suite.write_text(data.canonical(task) + "\n")
+            config = root / "config.json"
+            data.save(config, {"suite": str(suite), "sample_ms": 0, "profiles": [
+                {"id": "test", "route": "compatible", "model": "bench-local/test",
+                 "base_url": "http://localhost:11434/v1"}]})
+
+            def answer(exe, profile, prompt, timeout, logs):
+                self.assertIsInstance(logs, Path)
+                (logs / "events.jsonl").write_text("{}\n")
+                return {"runtime": "ok", "wall_s": 0.1, "tokens": {}, "answer": "test"}
+
+            with patch.object(run.opencode, "binary", return_value="mock"), \
+                 patch.object(run.observed, "inspect", return_value={}), \
+                 patch.object(run.opencode, "run", side_effect=answer) as call:
+                self.assertTrue(run.run_plan(data.experiment(config), root / "store"))
+            self.assertEqual([c.args[2] for c in call.call_args_list], [run.WARMUP, task["prompt"]])
+            self.assertEqual(len(list((root / "store").rglob("events.jsonl"))), 2)
+            self.assertEqual(len(report.collect(root / "store", {task["id"]: task})), 1)
+
     def test_checkpoint_retry_and_trace_privacy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
