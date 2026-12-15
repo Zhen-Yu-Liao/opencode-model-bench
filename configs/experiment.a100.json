@@ -1,0 +1,13 @@
+{
+  "suite": "suites/smoke.jsonl",
+  "repeats": 1,
+  "seed": 42,
+  "timeout_s": 1800,
+  "sample_ms": 500,
+  "max_attempts": 36,
+  "models": {
+    "gemma4-26b-a4b": "model_profiles/gemma4-26b-a4b.a100.json",
+    "qwen3.8-27b": "model_profiles/qwen3.8-27b.a100.json",
+    "qwen4-35b-a3b": "model_profiles/qwen4-35b-a3b.a100.json"
+  }
+}

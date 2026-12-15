@@ -128,3 +128,16 @@ python -m bench.probe --config configs/experiment.json --profile qwen-t4-default
 獨立 probe 不和正式題目一起計分。Ollama 原生 probe 用引擎回報的時間，算 evaluate/decode tok/s；只有能確認 uncached token 數時才給 uncached prefill tok/s。Ollama 原生 probe 的參數用 `ollama_native_options`／`ollama_native_think`，和 OpenAI 相容路線的 `request_body` 不互相冒用。vLLM 以預設 `openai` transport，在伺服器支援且打開 `--enable-per-request-metrics` 時保留回報的 queue、TTFT、decode 與 engine throughput；不把 TTFT 當 prefill 時間。OpenCode 的題目實測仍和直接端點 probe 分開。[Ollama 欄位](https://docs.ollama.com/api/chat)｜[vLLM per-request metrics](https://docs.vllm.ai/en/v0.35.0/features/per_request_metrics/)
 
 封存命令不會自行上傳，但可用 `--dest` 寫到你已掛載並授權的 Drive 路徑。封存含完整回答、prompt 和 trace，請先檢查才分享。不要把 Colab runtime 當成永久儲存位置。
+
+## A100 80GB：三模型、各跑一組
+
+`configs/experiment.a100.json` 是正式測試入口：三款各 12 題、各跑一次。全部開 thinking、使用各模型官方建議的 sampling，256K 總上下文、16K 生成（含思考）、單併發。Gemma 4 與 Qwen3.8 用原廠 BF16 權重和 vLLM；Qwen4 用 Ollama 官方 Q4_K_M（MTP=2、auto batch、Flash Attention、q8_0 KV）。這是部署組合比較，不是固定量化與引擎的模型比較。
+
+先裝 OpenCode 2.5.1、vLLM 0.29.0（CUDA 12.9）及 Ollama 0.40.21。從 repo 根目錄執行；`--store` 指向已掛載的私人 Drive，不用把 log 上傳 GitHub。首次下載大模型，全部快取約需 150 GB，另留套件及執行空間。
+
+```bash
+python -m bench plan --config configs/experiment.a100.json
+python -m bench.a100 --store /content/drive/MyDrive/OpenCodeBench-private
+```
+
+只跑特定模型可以加 `--profile gemma4-26b-a4b`、`--profile qwen3.8-27b` 或 `--profile qwen4-35b-a3b`。啟動器一次只載入一款，保留引擎 log，且 Qwen4 先做一次約 230K token 的預檢，不計入分數。若 256K 載入、thinking 或 Qwen4 GPU placement 驗證失敗會停下，不會自動降低上下文或更換權重。A100 上的實機驗證以啟動日誌與預檢檔為準；`plan` 或單元測試成功不代表模型已部署。

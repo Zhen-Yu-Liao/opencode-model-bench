@@ -1,0 +1,45 @@
+{
+  "route": "compatible",
+  "engine": "vllm",
+  "model": "bench-local/gemma4-26b-a4b",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "request_body": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 64,
+    "max_tokens": 16384,
+    "chat_template_kwargs": {
+      "enable_thinking": true
+    }
+  },
+  "capture_visible_reasoning": true,
+  "deployment_requested": {
+    "weights": "google/gemma-4-26B-A4B-it",
+    "served_name": "gemma4-26b-a4b",
+    "port": 8000,
+    "extra_args": [
+      "--revision",
+      "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+      "--dtype",
+      "bfloat16",
+      "--language-model-only",
+      "--max-model-len",
+      "262144",
+      "--max-num-seqs",
+      "1",
+      "--gpu-memory-utilization",
+      "0.93",
+      "--enable-prefix-caching",
+      "--kv-cache-dtype",
+      "auto",
+      "--reasoning-parser",
+      "gemma4",
+      "--default-chat-template-kwargs",
+      "{\"enable_thinking\":true}",
+      "--generation-config",
+      "vllm",
+      "--override-generation-config",
+      "{\"temperature\":1.0,\"top_p\":0.95,\"top_k\":64,\"max_new_tokens\":16384}"
+    ]
+  }
+}

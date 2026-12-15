@@ -48,6 +48,7 @@ def config(p):
         body = p["request_body"]
         if not isinstance(body, dict) or body.keys() - {"temperature", "top_p", "top_k", "seed",
                                                        "max_tokens", "max_completion_tokens", "reasoning_effort",
+                                                       "min_p", "presence_penalty", "repetition_penalty",
                                                        "chat_template_kwargs"}:
             raise ValueError("Unsupported compatible request_body fields")
         provider["body"] = body
