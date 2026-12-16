@@ -8,3 +8,27 @@
 跑 `python -m bench plan --config CONFIG`，再把 `--config CONFIG` 加到現有 Notebook 第四格。
 重建這輪報表時也要提供同一份 config。其他 12 案仍需相應工具／多模態／逐輪隔離或人工判分，
 不會混入 Task 1 成績，不會以缺功能當作模型答錯，也不會執行模型產生的程式碼。
+
+## Full runner preview: exact task inputs, isolate Python before any model
+
+The new runner enables only the tools assigned to each original case (no general shell).
+It loads image files natively, connects the scoped local tools through MCP, changes the
+visible evidence by turn, and preserves the OpenCode session across Task 8. Objective
+grades are separate from the original tasks' human review. Code/XML/PDF supplied by
+the model stays in the case sandbox; the trusted parent copies declared files only.
+
+Use `python -m bench.legacy_a100 --zip ZIP --store PRIVATE --sandbox-only` to check
+kernel isolation before installing optional grading dependencies. It neither starts
+OpenCode nor starts GPU engines. If this check fails, do not run model Python
+elsewhere in the mounted Colab VM or relax namespace requirements.
+
+A complete run uses `--execute` only after the preflight is green. It requires
+Linux `bwrap`, `prlimit`, Poppler `pdftotext`, and a curated local
+`--deps` folder containing PyMuPDF, python-docx, openpyxl, reportlab
+and their runtime dependencies installed for `/usr/bin/python3`. Engine and OpenCode
+setup is still done by the existing Notebook. Engine vision/tool parsers are enabled
+only for this suite; do not use the old text-only startup flags for it.
+
+The full runner is not accepted until kernel isolation passes in the destination
+runtime and the actual model endpoints accept their image and tool requests.
+No GPU launch is used as a substitute for the positive/negative isolation check.
