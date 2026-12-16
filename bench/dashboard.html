@@ -95,6 +95,7 @@ function draw(){
    const line=make('div',null,'task-row'),state=r.pass==null?'未評分':r.pass?'通過':'未通過';
    line.append(make('b',short(r.profile)+(r.run_id?' · '+r.run_id.slice(0,8):'')),
     make('span',state+' · '+num(r.wall_s)+' 秒 · 第 '+(r.repeat+1)+' 次'+
+     (r.rubric_points==null?'':' · '+r.rubric_points+'/'+r.rubric_max+' 分')+
      (r.runtime==='ok'?'':' · '+(statuses[r.runtime]??r.runtime)),r.pass==null?'':r.pass?'ok':'no'));
    detail.append(line);
   }

@@ -13,11 +13,12 @@ from .serve import ready, serve
 def main(ollama, qwen4_preflight):
     cli = argparse.ArgumentParser(description="Run the pinned A100 profiles sequentially")
     cli.add_argument("--profile")
+    cli.add_argument("--config", default=CONFIG)
     cli.add_argument("--out", default="runs/a100")
     cli.add_argument("--store", required=True)
     cli.add_argument("--retry-infra", action="store_true")
     args = cli.parse_args()
-    plan = data.experiment(CONFIG)
+    plan = data.experiment(args.config)
     profiles, tasks = plan[1:3]
     ids = [args.profile] if args.profile else list(profiles)
     if any(p not in profiles for p in ids):
@@ -38,7 +39,7 @@ def main(ollama, qwen4_preflight):
 
     def record(dest):
         run_ids.append(data.load(dest / "run.json")["run_id"])
-        data.save(root / "batches" / (batch + ".json"), {"run_ids": run_ids})
+        data.save(root / "batches" / (batch + ".json"), {"run_ids": run_ids, "suite": plan[0].get("suite", "suites/smoke.jsonl")})
         print(f"Run: {run_ids[-1]}", flush=True)
 
     for i, name in enumerate(ids, 1):

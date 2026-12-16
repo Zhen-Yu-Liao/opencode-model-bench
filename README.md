@@ -162,3 +162,5 @@ sys.path.insert(0, str(REPO))
 from bench.colab import stream
 result = stream(cmd, cwd=REPO, env=env)
 ```
+
+[匯入私有 Qwen3.8 舊題庫](docs/legacy-qwen38.md)（保留原題、材料與能力分組）。

@@ -4,7 +4,7 @@ import random
 from collections import Counter, defaultdict
 from statistics import mean, median
 
-from . import cu, report_runs
+from . import cu, legacy_logic, report_runs
 from .data import ROOT, digest, load
 from .grade import score
 from .telemetry_csv import export
@@ -13,14 +13,20 @@ from .telemetry_csv import export
 def collect(out, tasks, scope=None):
     rows = []
     code = (ROOT / "bench/grade.py").read_text(encoding="utf-8")
+    logic_code = (ROOT / "bench/legacy_logic.py").read_text(encoding="utf-8")
     for file, group in report_runs.sources(out, scope):
         a = load(file)
         t = tasks.get(a["task"])
         if not t or a["prompt_sha256"] != digest(t["prompt"]):
             continue
-        a["grader_sha256"] = digest([t["grader"], code])
+        source = code + logic_code if t["grader"]["kind"] == "legacy_fields" else code
+        a["grader_sha256"] = digest([t["grader"], source])
         a["pass"] = (score(t["grader"], a["answer"]) if a["runtime"] == "ok"
                      else False if a["runtime"] in {"timeout", "no_text"} else None)
+        if t["grader"]["kind"] == "legacy_fields" and a["runtime"] == "ok":
+            rubric = legacy_logic.evaluate(t["grader"], a["answer"])
+            a.update(rubric_points=rubric["points"], rubric_max=rubric["max_points"],
+                     rubric_format_ok=rubric["format_ok"])
         if a.get("trace_dir"):
             a["trace_dir"] = str((file.parent.parent / a["trace_dir"]).relative_to(out))
         rows.append({**a, **group})
@@ -86,7 +92,8 @@ def write(out, rows, baseline, root=None, expected=None, probes=(), scope=None):
     (out / "summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     columns = ["task", "profile", "repeat", "source", "family", "runtime", "pass",
                "wall_s", "estimated_api_usd", "is_demo", "attempt_id", "grader_sha256", "model_id",
-               "model_version", "run_tag", "hardware_label", "run_id", "cli_first_event_s", "cli_first_visible_event_s"]
+               "model_version", "run_tag", "hardware_label", "run_id", "cli_first_event_s", "cli_first_visible_event_s",
+               "rubric_points", "rubric_max", "rubric_format_ok"]
     with (out / "attempts.csv").open("w", encoding="utf-8", newline="") as dest:
         writer = csv.DictWriter(dest, columns, extrasaction="ignore")
         writer.writeheader()

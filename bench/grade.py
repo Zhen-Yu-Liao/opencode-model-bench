@@ -2,6 +2,8 @@ import json
 import math
 import re
 
+from . import legacy_logic
+
 
 def compare(actual, expected):
     if isinstance(expected, (bool, str)) or expected is None:
@@ -18,6 +20,8 @@ def compare(actual, expected):
 def score(spec, response):
     value = response.strip()
     kind = spec["kind"]
+    if kind == "legacy_fields":
+        return legacy_logic.evaluate(spec, value)["pass"]
     if not value:
         return False
     if kind == "exact":

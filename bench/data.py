@@ -75,7 +75,7 @@ def experiment(config):
     for task in tasks.values():
         if not isinstance(task["prompt"], str) or not task["prompt"].strip():
             raise ValueError("Missing task prompt")
-        if task["grader"]["kind"] not in {"exact", "number", "json", "regex", "ifeval"}:
+        if task["grader"]["kind"] not in {"exact", "number", "json", "regex", "ifeval", "legacy_fields"}:
             raise ValueError("Unsupported grader")
     for p in profiles.values():
         if p["route"] not in {"demo", "compatible", "subscription", "native_api"}:

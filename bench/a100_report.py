@@ -59,10 +59,14 @@ def main():
             print(m["run_id"], m["run_tag"])
         return
     try:
-        run_ids = data.load(root / "batches" / (data.ident(args.batch) + ".json"))["run_ids"] if args.batch else args.run_id
+        batch = data.load(root / "batches" / (data.ident(args.batch) + ".json")) if args.batch else {}
+        run_ids = batch.get("run_ids") if args.batch else args.run_id
         if not run_ids:
             raise ValueError("No runs selected")
         _, _, tasks, _ = data.experiment(args.config)
+        suite = data.load(args.config).get("suite", "suites/smoke.jsonl")
+        if batch.get("suite") and batch["suite"] != suite:
+            raise ValueError("Batch uses a different suite; pass the original --config")
         result = render(root, out, tasks, run_ids)
     except (OSError, ValueError) as exc:
         cli.error(str(exc))
