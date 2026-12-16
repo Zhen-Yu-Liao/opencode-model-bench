@@ -141,3 +141,24 @@ python -m bench.a100 --store /content/drive/MyDrive/OpenCodeBench-private
 ```
 
 只跑特定模型可以加 `--profile gemma4-26b-a4b`、`--profile qwen3.8-27b` 或 `--profile qwen4-35b-a3b`。啟動器一次只載入一款，保留引擎 log，且 Qwen4 先做一次約 230K token 的預檢，不計入分數。若 256K 載入、thinking 或 Qwen4 GPU placement 驗證失敗會停下，不會自動降低上下文或更換權重。A100 上的實機驗證以啟動日誌與預檢檔為準；`plan` 或單元測試成功不代表模型已部署。
+
+### A100 報表獨立重建（不用 GPU）
+
+既有 Notebook 不用重建。更新其 checkout 後，用指定 run ID 產生報表，舊 run 不會刪除：
+
+```bash
+python -m bench.a100_report --store /content/drive/MyDrive/OpenCodeBench-private --list-runs
+python -m bench.a100_report --store /content/drive/MyDrive/OpenCodeBench-private --out /content/opencode-a100-report \
+  --run-id RUN_ID_1 --run-id RUN_ID_2
+```
+
+新評測在 Drive 的 `batches/` 記錄本次收錄的 run，終端會印出 batch ID。用 `--batch BATCH_ID` 可以原樣重建；手動比較歷史版本才重複傳入 `--run-id`。若使用不同題包，重建時指定原來的 `--config`；只會計入題號及 prompt 雜湊相符的作答。
+`--private-review` 會在私人 store 的 `reviews/` 另外產生含原始回答的 HTML；公開用的報表和 CSV 不含原文。
+
+既有 Notebook 第四格保留原來的 `cmd` 和錯誤處理，只把 `subprocess.run(...)` 換成下列三行。第二格若會 checkout 固定舊版，更新後不要再執行舊的 checkout，或直接更新該格的固定 commit。
+
+```python
+sys.path.insert(0, str(REPO))
+from bench.colab import stream
+result = stream(cmd, cwd=REPO, env=env)
+```

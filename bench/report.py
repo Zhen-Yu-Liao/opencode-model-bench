@@ -10,10 +10,10 @@ from .grade import score
 from .telemetry_csv import export
 
 
-def collect(out, tasks):
+def collect(out, tasks, scope=None):
     rows = []
     code = (ROOT / "bench/grade.py").read_text(encoding="utf-8")
-    for file, group in report_runs.sources(out):
+    for file, group in report_runs.sources(out, scope):
         a = load(file)
         t = tasks.get(a["task"])
         if not t or a["prompt_sha256"] != digest(t["prompt"]):
@@ -73,13 +73,14 @@ def counts(rows):
     return summaries
 
 
-def write(out, rows, baseline, root=None, expected=None, probes=()):
+def write(out, rows, baseline, root=None, expected=None, probes=(), scope=None):
     root = out if root is None else root
     baseline = report_runs.baseline_label(rows, baseline)
     results = {"summary": counts(rows), "paired": paired(rows, baseline),
                "expected": len(rows) if expected is None else expected, "recorded": len(rows),
-               "baseline": baseline, "cu_windows": cu.public_windows(root, rows),
-               "stages": report_runs.stage_times(root, rows), "probes": report_runs.probes(probes)}
+               "baseline": baseline, "run_ids": [m["run_id"] for _, m in scope] if scope is not None else None,
+               "cu_windows": cu.public_windows(root, rows, scoped=scope is not None),
+               "stages": report_runs.stage_times(root, rows, scope), "probes": report_runs.probes(probes)}
     out.mkdir(parents=True, exist_ok=True)
     results["telemetry"] = export(out, rows)
     (out / "summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")

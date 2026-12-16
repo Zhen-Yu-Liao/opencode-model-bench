@@ -1,96 +1,122 @@
 <!doctype html>
 <html lang="zh-Hant">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenCode Model Bench</title>
+<title>OpenCode 模型評測</title>
 <style>
-:root{color-scheme:dark;--text:#e7eff5;--soft:#9db2c5;--a:#79ebbd;--bg:#132533;--line:#294558}
-*{box-sizing:border-box}body{margin:0;background:#0b1722;color:var(--text);font:15px/1.6 system-ui,sans-serif}
-main{max-width:1150px;margin:auto;padding:clamp(18px,5vw,48px)}header{border-bottom:1px solid var(--line);margin-bottom:24px}
-h1{font-size:clamp(28px,5vw,48px);margin:.15em 0}h2{font-size:1.1rem}p,small{color:var(--soft)}
-.kicker{color:var(--a);letter-spacing:.14em;font-size:.8rem}.stack{display:grid;gap:14px}
-section{padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
-.controls{display:flex;flex-wrap:wrap;gap:14px}label{display:grid;gap:3px}
-select{font:inherit;padding:5px;color:var(--text);background:#0d1d2a;border:1px solid var(--line);border-radius:5px}
-.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
-th,td{text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}
-meter{width:88px;vertical-align:middle;margin-right:8px}
+:root{--ink:#14332b;--muted:#47645b;--paper:#f3f5ed;--line:#dce5dc;--green:#267761}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{width:min(100%,1120px);margin:auto;padding:clamp(12px,4vw,48px)}header{background:#14392f;color:#fff;border-radius:22px;padding:clamp(20px,5vw,46px)}
+h1{font-size:clamp(30px,6vw,56px);line-height:1.11;letter-spacing:-.035em;margin:.22em 0}h2{font-size:1.35rem;margin:0 0 .55rem}h3{font-size:1.07rem;margin:0}
+header p{color:#d8ece1;margin-bottom:0}.kicker{color:#c4f198;font-size:.75rem;font-weight:750;letter-spacing:.16em}
+section,footer{margin-top:24px}section>p,small,footer{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,222px),1fr));gap:12px}
+.card,details,form{background:#fff;border:1px solid var(--line);border-radius:16px;padding:15px;min-width:0}
+.card h3,summary,td,select{overflow-wrap:anywhere}.score{font-size:1.85rem;font-weight:750;margin:.4em 0 .1em;line-height:1.15}
+progress{width:100%;accent-color:var(--green)}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.metrics b{display:block}
+form{display:flex;gap:12px;flex-wrap:wrap}label{display:grid;gap:4px;min-width:0;flex:1 1 130px}
+select{width:100%;font:inherit;color:var(--ink);background:#fff;border:1px solid #9ab5a6;border-radius:7px;padding:5px}
+summary{cursor:pointer;font-weight:700}details+details{margin-top:8px}.scroll{overflow:auto;max-width:100%}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;border-bottom:1px solid var(--line);padding:.5em;vertical-align:top}th{font-size:.84rem}
+.task-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px;border-top:1px solid var(--line);padding:.5em 0}
+.task-row b{overflow-wrap:anywhere}.ok{color:#12613f}.no{color:#a23827}[hidden]{display:none!important}
+@media(max-width:460px){.card,details,form{padding:12px}.task-row{font-size:.88rem}th,td{font-size:.8rem}}
 </style>
-<main>
-<header><div class="kicker">EXPERIMENT REPORT</div><h1>OpenCode Model Bench</h1><p id="meta"></p></header>
-<div class="stack">
-<section class="controls" aria-label="篩選">
-<label>模型<select id="model"><option value="">全部</option></select></label>
-<label>題目能力<select id="family"><option value="">全部</option></select></label>
-<label>資料來源<select id="source"><option value="">全部</option></select></label>
+</head>
+<body><main>
+<header><div class="kicker">OPENCODE MODEL BENCH</div><h1>模型評測結果</h1><p id="meta"></p></header>
+<section aria-labelledby="overview"><h2 id="overview">先看整體</h2><div id="cards" class="grid"></div>
+<p>通過率以已評分題目為分母；耗時是 OpenCode 端到端，顯存為整卡抽樣峰值。不同引擎、量化或硬體的結果請勿視為純模型速度。</p></section>
+<section aria-labelledby="questions"><h2 id="questions">逐題比較</h2>
+<form aria-label="篩選明細">
+<label>模型／版本<select id="model"><option value="">全部</option></select></label>
+<label>能力<select id="family"><option value="">全部</option></select></label>
+<label>題組<select id="source"><option value="">全部</option></select></label>
+</form>
+<div id="questions-list" style="margin-top:12px"></div></section>
+<section aria-label="延伸資料">
+<details id="paired-section"><summary>同題配對差</summary><p>不隨篩選變更。重抽題目得到的區間僅供探索。</p><div class="scroll" id="paired"></div></details>
+<details id="summary-section"><summary>各能力與題組統計</summary><div class="scroll" id="summary"></div></details>
+<details id="telemetry-section"><summary>Token 和資源紀錄</summary><p>數字括號內為有回報的次數。reasoning、快取可能與其他欄重疊，不可直接相加。</p><div class="scroll" id="telemetry"></div></details>
+<details id="stages-section"><summary>暖機與正式評測用時</summary><div class="scroll" id="stages"></div></details>
+<details id="cu-section"><summary>Colab Compute Units</summary><p>帳戶差額不是單次扣帳。</p><div class="scroll" id="cu"></div></details>
+<details id="probes-section"><summary>引擎效能探針</summary><div class="scroll" id="probes"></div></details>
 </section>
-<section><h2>品質、速度與成本</h2><p>成功率分母為已評分次數。p95 至少需 100 次正常完成。N/A 代表資料不足或不適用。</p>
-<div class="scroll" id="summary"></div></section>
-<section><h2>同題配對差</h2><p>全題組結果，不受篩選影響。以題目為單位重抽，區間是探索性的 95% CI。</p><div class="scroll" id="paired"></div></section>
-<section><h2>Token 與資源紀錄</h2><p>各 token 欄獨立加總，括號是有資料的執行次數。reasoning 或快取可能與其他欄重疊。峰值是本機／整張卡的抽樣最大值，不是模型專用記憶體。</p><div class="scroll" id="telemetry"></div></section>
-<section><h2>各輪準備與評測時間</h2><p>外部已啟動的模型沒有載入時間；換 runtime 續跑會另記暖機。</p><div class="scroll" id="stages"></div></section>
-<section><h2>Colab Compute Units</h2><p>帳戶差額不是 Google 的單次扣帳。只有條件可用才用每小時速率估算，不拆分共用區間。</p><div class="scroll" id="cu"></div></section>
-<section><h2>階段效能探針</h2><p>直接量引擎，與 OpenCode 正式題不同。沒有引擎回報的欄位留空。</p><div class="scroll" id="probes"></div></section>
-<section><h2>逐次結果</h2><p>API 成本是估算；訂閱或未知費率不標成零。HTML 不含回答原文或 trace。</p><div class="scroll" id="rows"></div></section>
-</div>
+<footer>本頁不含題目原文、回答和 session。私人作答明細須另行產生。</footer>
 </main>
 <script id="data" type="application/json"><!--BENCH_DATA--></script>
 <script>
-const d=JSON.parse(document.querySelector('#data').textContent);
+const d=JSON.parse(document.getElementById('data').textContent);
 const el=id=>document.getElementById(id);
-const num=(x,n=2)=>x==null?'N/A':x.toFixed(n);
-const pct=x=>x==null?'N/A':(x*100).toFixed(1)+'%';
-const yes=x=>x==null?'N/A':x?'通過':'未通過';
-el('meta').textContent='已記錄 '+d.recorded+'/'+d.expected+' 次｜配對基準 '+d.baseline+
- (d.rows.some(x=>x.is_demo)?'｜包含合成 demo，非模型實測':'');
+const make=(tag,label,cls)=>{const n=document.createElement(tag);if(label!=null)n.textContent=label;if(cls)n.className=cls;return n};
+const num=(x,n=2)=>x==null?'—':x.toFixed(n);
+const groups=(rows,key)=>{const map=new Map();for(const r of rows){const k=r[key];if(!map.has(k))map.set(k,[]);map.get(k).push(r)}return map};
+const median=xs=>{const a=xs.filter(Number.isFinite).sort((x,y)=>x-y),n=a.length;return n?(a[Math.floor((n-1)/2)]+a[Math.floor(n/2)])/2:null};
+const models=groups(d.rows,'profile');
+const short=p=>p?.replace(/-a100-latest(?=-v\d)/,'').split(' · ')[0]??'—';
+el('meta').textContent=d.recorded+'/'+d.expected+' 次已記錄 · '+models.size+' 組 · '+(d.run_ids?'僅限選定 run':'歷史資料視圖')+
+ (d.rows.some(x=>x.is_demo)?' · 含合成 demo':'');
+for(const [p,rs] of models){
+ const scored=rs.filter(r=>r.pass!=null),correct=scored.filter(r=>r.pass).length;
+ const tel=d.telemetry.find(t=>t.profile===p),vram=tel?.max_device_vram_mib;
+ const card=make('article',null,'card'),bar=make('progress');
+ if(scored.length){bar.max=scored.length;bar.value=correct;bar.setAttribute('aria-label','通過題數')}
+ card.append(make('h3',short(p)),make('small',(rs[0].hardware_label??'')+(rs[0].run_id?' · '+rs[0].run_id.slice(0,8):'')),
+   make('div',correct+' / '+scored.length+' 通過','score'));
+ if(scored.length)card.append(bar);
+ const metrics=make('div',null,'metrics');
+ for(const [name,value] of [['單題中位耗時',median(rs.filter(r=>r.runtime==='ok').map(r=>r.wall_s))],
+   ['顯存抽樣峰值',vram==null?null:vram/1024]]){
+   const cell=make('div');cell.append(make('b',value==null?'—':num(value)+(name.startsWith('單題')?' 秒':' GiB')),make('small',name));metrics.append(cell)}
+ card.append(metrics);el('cards').append(card);
+}
+if(!models.size)el('cards').append(make('p','此範圍尚無可讀的作答。'));
 function table(id,keys,rows){
- const t=document.createElement('table');
- const h=t.createTHead().insertRow();
- for(const k of keys){const th=document.createElement('th');th.scope='col';th.textContent=k;h.append(th)}
- const body=t.createTBody();
- for(const row of rows){
-  const r=body.insertRow();
-  for(const x of row){
-   const c=r.insertCell();
-   if(x instanceof Node)c.append(x); else c.textContent=x??'N/A';
-  }
- }
+ el(id+'-section').hidden=!rows.length;
+ if(!rows.length)return;
+ const t=make('table'),h=t.createTHead().insertRow(),body=t.createTBody();
+ for(const k of keys){const th=make('th',k);th.scope='col';h.append(th)}
+ for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=x??'—'}
  el(id).replaceChildren(t);
 }
-function bar(x){
- if(x==null)return 'N/A';
- const span=document.createElement('span'), meter=document.createElement('meter');
- meter.min=0;meter.max=1;meter.value=x;meter.setAttribute('aria-label','成功率');
- span.append(meter,pct(x));return span;
-}
-for(const [id,key] of [['model','profile'],['family','family'],['source','source']])
+const pick=[['model','profile'],['family','family'],['source','source']];
+for(const [id,key] of pick)
  for(const v of [...new Set(d.rows.map(x=>x[key]))].sort())el(id).add(new Option(v,v));
-const filter=x=>(!el('model').value||x.profile===el('model').value)&&
- (!el('family').value||x.family===el('family').value)&&(!el('source').value||x.source===el('source').value);
+const filter=x=>pick.every(([id,key])=>!el(id).value||x[key]===el(id).value);
+const statuses={ok:'執行完成',timeout:'逾時',no_text:'沒有可評分文字',infra_error:'基礎設施錯誤',auth:'驗證錯誤',quota:'額度不足',interrupted:'執行中斷'};
 function draw(){
- table('summary',['模型','來源','能力','通過／已評分','總次數','成功率','中位秒數','首個 CLI 文字（中位秒）','p95 秒數','USD／通過','未通過／錯誤'],
- d.summary.filter(filter).map(x=>[x.profile,x.source,x.family,x.passed+'/'+x.scored,x.attempts,bar(x.pass_rate),
- num(x.median_s),num(x.median_cli_visible_s),num(x.p95_s),num(x.usd_per_pass,5),
- Object.entries(x.failures??{}).map(([k,v])=>k+': '+v).join('、')||'無']));
- table('rows',['模型','題目','重複','執行狀態','評分','秒數','首個 CLI 文字（秒）','估算 USD'],
- d.rows.filter(filter).map(x=>[x.profile,x.task,x.repeat+1,x.runtime,yes(x.pass),num(x.wall_s),num(x.cli_first_visible_event_s),num(x.estimated_api_usd,5)]));
+ const list=el('questions-list');list.replaceChildren();
+ const tasks=[...groups(d.rows.filter(filter),'task')].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}));
+ if(!tasks.length)list.append(make('p','沒有符合條件的作答。'));
+ for(const [task,rows] of tasks){
+  const detail=make('details'),passed=rows.filter(r=>r.pass===true).length;
+  detail.append(make('summary',task+' · '+rows[0].family+' · '+passed+'/'+rows.filter(r=>r.pass!=null).length+' 通過'));
+  for(const r of rows){
+   const line=make('div',null,'task-row'),state=r.pass==null?'未評分':r.pass?'通過':'未通過';
+   line.append(make('b',short(r.profile)+(r.run_id?' · '+r.run_id.slice(0,8):'')),
+    make('span',state+' · '+num(r.wall_s)+' 秒 · 第 '+(r.repeat+1)+' 次'+
+     (r.runtime==='ok'?'':' · '+(statuses[r.runtime]??r.runtime)),r.pass==null?'':r.pass?'ok':'no'));
+   detail.append(line);
+  }
+  list.append(detail);
+ }
+ table('summary',['模型','來源／能力','通過／已評分','總次數','中位秒數','p95 秒數','USD／通過'],
+  d.summary.filter(filter).map(x=>[short(x.profile),x.source+' / '+x.family,x.passed+'/'+x.scored,x.attempts,
+   num(x.median_s),num(x.p95_s),num(x.usd_per_pass,5)]));
 }
-const usage=(r,k)=>{
- const c=r.token_categories[k]; return c?.sum_reported==null?'N/A':c.sum_reported+' ('+c.observed_attempts+'/'+r.attempts+')';
-};
+const usage=(r,k)=>{const c=r.token_categories[k];return c?.sum_reported==null?'—':c.sum_reported+' ('+c.observed_attempts+'/'+r.attempts+')'};
 table('telemetry',['模型','input','output','reasoning','快取讀','快取寫','回報 total','RAM MiB','VRAM MiB','GPU %'],
- (d.telemetry??[]).map(x=>[x.profile,...['input','output','reasoning','cache_read','cache_write','provider_total'].map(k=>usage(x,k)),
+ d.telemetry.map(x=>[short(x.profile),...['input','output','reasoning','cache_read','cache_write','provider_total'].map(k=>usage(x,k)),
  num(x.host_ram_peak_mib,0),num(x.max_device_vram_mib,0),num(x.max_device_gpu_busy_pct,0)]));
-table('stages',['模型／版本／run','啟動至可用（秒）','暖機（秒）','暖機狀態','正式階段（秒）'],
- (d.stages??[]).map(x=>[x.profile,num(x.managed_start_to_ready_s),num(x.warmup_wall_s),x.warmup_status,num(x.formal_wall_s)]));
-table('cu',['區間','模型','秒數','帳戶差額','估算 CU','估算 CU／通過','說明'],
- (d.cu_windows?.length?d.cu_windows:[{window_id:"N/A",profiles:[],reason:"未啟用 CU 量測"}]).map(x=>[x.window_id,x.profiles.join('、'),num(x.elapsed_s),num(x.account_delta_cu,4),
- num(x.cu_estimated,4),num(x.cu_estimated_per_pass,4),x.reason??x.source]));
-table('probes',['設定','傳輸','樣本','併發','首個文字秒數','引擎 TTFT 秒數','queue 秒數','prefill tok/s','decode tok/s'],
- (d.probes??[]).map(x=>[x.profile,x.transport,x.samples,x.concurrency,num(x.visible_s,3),num(x.ttft_s,3),
- num(x.queue_s,3),num(x.prefill_tok_s),num(x.decode_tok_s)]));
-table('paired',['模型','同題數','成功率變化','95% CI','合成資料'],
- d.paired.map(x=>[x.profile,x.tasks,pct(x.delta),x.ci95?.map(pct).join(' ～ '),x.demo?'是':'否']));
-for(const k of ['model','family','source'])el(k).addEventListener('change',draw);
+table('stages',['模型','啟動秒數','暖機秒數','狀態','正式秒數'],
+ d.stages.map(x=>[short(x.profile),num(x.managed_start_to_ready_s),num(x.warmup_wall_s),x.warmup_status,num(x.formal_wall_s)]));
+table('cu',['區間','模型','秒數','帳戶差額','估算 CU','估算 CU／通過'],
+ d.cu_windows.map(x=>[x.window_id,x.profiles.join('、'),num(x.elapsed_s),num(x.account_delta_cu,4),num(x.cu_estimated,4),num(x.cu_estimated_per_pass,4)]));
+table('probes',['設定','傳輸','樣本','併發','首字秒數','TTFT 秒數','Prefill tok/s','Decode tok/s'],
+ d.probes.map(x=>[x.profile,x.transport,x.samples,x.concurrency,num(x.visible_s,3),num(x.ttft_s,3),num(x.prefill_tok_s,3),num(x.decode_tok_s)]));
+table('paired',['模型','同題數','通過率差（百分點）','95% CI（百分點）'],
+ d.paired.map(x=>[x.profile,x.tasks,num(x.delta*100,1),x.ci95?.map(v=>num(v*100,1)).join(' ～ ')]));
+for(const [id] of pick)el(id).addEventListener('change',draw);
 draw();
 </script>
+</body></html>

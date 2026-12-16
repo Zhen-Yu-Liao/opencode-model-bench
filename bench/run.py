@@ -44,7 +44,7 @@ def attempt(exe, p, prompt, c, logs, sample):
     return result
 
 
-def run_profile(plan, output, name, exe, retry, new):
+def run_profile(plan, output, name, exe, retry, new, on_run=None):
     c, profiles, tasks, pairs = plan
     p = profiles[name]
     model = storage.revision(output, p)
@@ -58,6 +58,8 @@ def run_profile(plan, output, name, exe, retry, new):
             "phase_policy": "one warmup per invocation; single concurrency"}
     tag = names.tag(p, model.name, runtime)
     dest = storage.run_dir(model, spec, new, tag)
+    if on_run is not None:
+        on_run(dest)
     jobs = list(pending(dest, expected, retry))
     bar = Progress(dest / "progress.jsonl", tag, len(expected), len(jobs))
     bar.record("resume" if bar.done else "start", "resuming" if bar.done else "starting")
@@ -120,7 +122,7 @@ def run_job(exe, p, c, task, job, dest, samples):
     return result["runtime"]
 
 
-def run_plan(plan, output, selected=None, retry_infra=False, demo=False, new=False):
+def run_plan(plan, output, selected=None, retry_infra=False, demo=False, new=False, on_run=None):
     _, profiles, _, _ = plan
     names = [selected] if selected else list(profiles)
     if any((profiles[n]["route"] == "demo") != demo for n in names):
@@ -134,6 +136,6 @@ def run_plan(plan, output, selected=None, retry_infra=False, demo=False, new=Fal
             opencode.config(p)
         if p["route"] == "compatible":
             p["observed"] = observed.inspect(p, opencode.endpoint_for(p), os.environ.get(p.get("api_key_env", "")))
-        if not run_profile(plan, output, n, exe, retry_infra, new):
+        if not run_profile(plan, output, n, exe, retry_infra, new, on_run):
             return False
     return True

@@ -26,19 +26,27 @@ def legacy_keys(out):
     return set(latest.values()) if recorded else {f.stem for f in (out / "attempts").glob("*.json")}
 
 
-def expected(root, tasks):
+def selected(root, run_ids):
+    items = {m["run_id"]: (dest, m) for dest, m in manifests(root) if m["run_id"] in run_ids}
+    missing = set(run_ids) - items.keys()
+    if missing:
+        raise ValueError("Unknown run IDs: " + ", ".join(sorted(missing)))
+    return [items[i] for i in dict.fromkeys(run_ids)]
+
+
+def expected(root, tasks, scope=None):
     prompts = {k: digest(t["prompt"]) for k, t in tasks.items()}
-    return len(legacy_keys(root)) + sum(
+    return (len(legacy_keys(root)) if scope is None else 0) + sum(
         sum(e["task"] in prompts and e.get("prompt_sha256", prompts[e["task"]]) == prompts[e["task"]]
-            for e in m["expected"]) for _, m in manifests(root))
+            for e in m["expected"]) for _, m in (manifests(root) if scope is None else scope))
 
 
-def sources(root):
-    keys = legacy_keys(root)
+def sources(root, scope=None):
+    keys = legacy_keys(root) if scope is None else set()
     for f in sorted((root / "attempts").glob("*.json")):
         if f.stem in keys:
             yield f, {}
-    for dest, m in manifests(root):
+    for dest, m in (manifests(root) if scope is None else scope):
         for e in m["expected"]:
             f = dest / "attempts" / (e["attempt_id"] + ".json")
             if f.is_file():
@@ -47,10 +55,10 @@ def sources(root):
                           "hardware_label": m["runtime"]["label"]}
 
 
-def stage_times(root, rows):
+def stage_times(root, rows, scope=None):
     current_labels = {r["profile"] for r in rows}
     result = []
-    for dest, m in manifests(root):
+    for dest, m in (manifests(root) if scope is None else scope):
         label = group(m)
         if label not in current_labels and (dest / "attempts").exists():
             continue

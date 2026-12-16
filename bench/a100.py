@@ -1,5 +1,4 @@
 """Run the three pinned A100 deployment profiles sequentially."""
-import argparse
 import json
 import os
 import signal
@@ -10,10 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
-from uuid import uuid4
 
-from . import data, hardware, observed, opencode, report, report_runs, run, storage
-from .serve import ready, serve
+from . import data, observed
 
 CONFIG = "configs/experiment.a100.json"
 
@@ -94,51 +91,6 @@ def qwen4_preflight(profile, env, log):
         raise RuntimeError(f"Qwen4 context/thinking/placement check failed; see {log.with_suffix('.preflight.json')}")
 
 
-def main():
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--profile")
-    cli.add_argument("--out", default="runs/a100")
-    cli.add_argument("--store", required=True)
-    cli.add_argument("--retry-infra", action="store_true")
-    args = cli.parse_args()
-    plan = data.experiment(CONFIG)
-    profiles, tasks = plan[1:3]
-    ids = [args.profile] if args.profile else list(profiles)
-    if any(p not in profiles for p in ids):
-        cli.error("unknown profile")
-    gpu = hardware.inventory()
-    if len(gpu) != 1 or "A100" not in gpu[0]["name"] or int(gpu[0]["capacity_mib"]) < 75000:
-        cli.error("Select a single A100 80GB; this preset never falls back to another GPU")
-    opencode.binary()
-    out = Path(args.out)
-    root = storage.root_for(out, args.store)
-    if out.resolve().is_relative_to(root.resolve()):
-        cli.error("--out must be outside the private store")
-    logdir = root / "launches"
-    logdir.mkdir(parents=True, exist_ok=True)
-    for name in ids:
-        p = profiles[name]
-        log = logdir / f"{name}-{uuid4().hex[:10]}.log"
-        print(f"Starting {name}. Private log: {log}", flush=True)
-        with TemporaryDirectory() as temp:
-            if p["engine"] == "vllm":
-                spec = Path(temp) / "deployment.json"
-                data.save(spec, {"engine": "vllm", **p["deployment_requested"]})
-                with serve(spec, log, timeout=3600):
-                    ok = run.run_plan(plan, root, name, args.retry_infra)
-            else:
-                with ollama(p, log) as env:
-                    qwen4_preflight(p, env, log)
-                    if not ready(p["base_url"], p["deployment_requested"]["served_name"]):
-                        raise RuntimeError("Qwen4 alias is not visible at the compatible endpoint")
-                    ok = run.run_plan(plan, root, name, args.retry_infra)
-        report.write(out, report.collect(root, tasks), ids[0], root=root,
-                     expected=report_runs.expected(root, tasks))
-        if not ok:
-            return 2
-    print(out / "report.html")
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from .a100_workflow import main
+    raise SystemExit(main(ollama, qwen4_preflight))

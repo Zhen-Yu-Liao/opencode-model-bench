@@ -83,12 +83,14 @@ def measure(root, enabled, scope):
                          **assess(before, after, end - start)})
 
 
-def public_windows(root, rows):
+def public_windows(root, rows, scoped=False):
     windows = []
     for file in sorted((root / "billing").glob("*.json")):
         a = data.load(file)
         scope = a["scope"]
         users = {r["profile"] for r in rows if r.get("cu_window_id") == a["window_id"]}
+        if scoped and not users:
+            continue
         passes = sum(r["pass"] is True for r in rows if r.get("cu_window_id") == a["window_id"])
         estimate = a.get("cu_estimated")
         windows.append({"window_id": a["window_id"][:10], "profiles": scope,
@@ -96,7 +98,7 @@ def public_windows(root, rows):
                         "source": a.get("source", "incomplete"), "reason": a.get("reason"),
                         "cu_estimated": estimate, "account_delta_cu": a.get("account_delta_cu"),
                         "cu_estimated_per_pass": estimate / passes if estimate is not None and
-                        passes and len(users) == len(scope) == 1 else None})
+                        passes and not scoped and len(users) == len(scope) == 1 else None})
     return windows
 
 
