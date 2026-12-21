@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import data, evaldash, grade, lcb, sandbox
+from . import data, evaldash, grade, ifbench_rules, lcb, sandbox
 
 WRONG = {"truncated", "timeout", "request_error"}  # the model's fault: scored as incorrect
 COLUMNS = ["model", "model_version", "gpu", "folder", "uid", "benchmark", "category", "repeat", "status",
@@ -50,6 +50,8 @@ def judge(q, a, code=None):
         return a.get("agent_passed") if a["status"] not in {"infra_error", "auth", "quota", "skipped", "setup_error"} else None
     if q["grader"]["kind"] == "code" and (code is None or code.unavailable()):
         return None  # without the sandbox no code answer is scored, not even a truncated one
+    if q["grader"]["kind"] == "ifbench" and ifbench_rules.registry() is None:
+        return None  # without the official checkers no IFBench answer is scored, failed ones included
     if a["status"] != "ok":
         return False if a["status"] in WRONG else None
     if q["grader"]["kind"] == "code":

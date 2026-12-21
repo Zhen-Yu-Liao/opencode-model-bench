@@ -20,6 +20,7 @@ from . import events, relay, sandbox, session
 
 VERSION = "2.5.1"
 PORT = 18700
+DATA_MB = 4096  # heap cap for OpenCode and each command it runs (RLIMIT_AS would stop OpenCode from starting)
 ENV = {"OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
        "OPENCODE_DISABLE_CLAUDE_CODE": "1", "XDG_CONFIG_HOME": "/tmp/oc/config", "XDG_CACHE_HOME": "/tmp/oc/cache",
        "XDG_DATA_HOME": "/tmp/oc/data", "XDG_STATE_HOME": "/tmp/oc/state", "HOME": "/tmp/oc/home"}
@@ -33,8 +34,8 @@ def install(dest="/opt/opencode"):
 
     No Node.js is needed. /opt is used because the sandbox hides /root and the home folder."""
     path = Path(dest, "opencode")
-    if path.exists():
-        return str(path)
+    if path.exists() and version_ok(path):
+        return str(path)  # a stale or half-written binary is replaced below
     url, integrity = PACKAGE
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp, "pkg.tgz")
@@ -46,9 +47,19 @@ def install(dest="/opt/opencode"):
         with tarfile.open(archive) as tar:
             tar.extractall(tmp, members=[tar.getmember("package/bin/opencode")], filter="data")
         path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(Path(tmp, "package/bin/opencode"), path)
-    path.chmod(0o755)
+        staged = path.with_name(".opencode.new")
+        shutil.move(Path(tmp, "package/bin/opencode"), staged)
+        staged.chmod(0o755)
+        os.replace(staged, path)  # atomic: an interrupted install never leaves a broken binary at `path`
     return str(path)
+
+
+def version_ok(path):
+    try:
+        out = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.split()[-1:] in ([VERSION], ["v" + VERSION])
 
 
 def binary():
@@ -58,19 +69,20 @@ def binary():
         raise ValueError(f"OpenCode {VERSION} is not installed: run bench.ocagent.install() (the notebook does) "
                          "and set BENCH_OPENCODE to the path it returns")
     path = os.path.realpath(path)  # a symlink under a hidden folder would not resolve inside the sandbox
-    out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
-    if out.split()[-1:] not in ([VERSION], ["v" + VERSION]):
-        raise ValueError(f"expected OpenCode {VERSION}, found {out!r}")
+    if not version_ok(path):
+        raise ValueError(f"{path} is not OpenCode {VERSION}: run bench.ocagent.install() again")
     return path
 
 
 def config(model):
-    name = model["served_name"]
+    name, entry = model["served_name"], {"name": model["served_name"]}
+    if model.get("context"):  # the window vLLM was started with, so OpenCode compacts at the right point
+        entry["limit"] = {"context": model["context"], "output": model.get("max_tokens") or 0}
     rules = [{"action": "*", "resource": "*", "effect": "allow"}]
     rules += [{"action": t, "resource": "*", "effect": "deny"} for t in NO_TOOLS]
     return {"providers": {"bench": {"name": "bench", "package": "@opencode/ai/providers/openai-compatible",
                                     "settings": {"baseURL": f"http://127.0.0.1:{PORT}/v1"},
-                                    "models": {name: {"name": name}}}},
+                                    "models": {name: entry}}},
             "snapshots": False, "agents": {"title": {"disabled": True}}, "permissions": rules}
 
 
@@ -95,14 +107,14 @@ def run(model, prompt, work, timeout):
                    "--model", f"bench/{model['served_name']}", "--", prompt]
             env = {**ENV, "OPENCODE_CONFIG_CONTENT": json.dumps(config(model))}
             code, out, err = sandbox.run(["-c", relay.BRIDGE, *cmd], timeout=timeout, memory_mb=None, cwd=work,
-                                         env=env, loopback=True)
+                                         env=env, loopback=True, data_mb=DATA_MB)
             stats = dict(live.stats)
     lines = out.splitlines()
     answer, errors, tokens, _ = events.metrics(lines)
     if stats["requests"] == 0:
         status = "setup_error"  # OpenCode never reached the model: nothing the model did is in the workspace
-    elif stats["upstream_errors"] and not stats["completion_tokens"]:
-        status = "infra_error"
+    elif stats["infra"]:
+        status = "infra_error"  # the model server failed or dropped a stream: retried, not scored
     else:
         status = "timeout" if code == "timeout" else "ok"
     return {"status": status, "answer": answer, "errors": errors[:5], "steps": events.step_count(lines),

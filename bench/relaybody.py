@@ -1,0 +1,36 @@
+"""What the relay sends upstream: the agent's request with the model JSON's settings on top."""
+from urllib.request import HTTPRedirectHandler, build_opener
+
+MAX_BODY = 16 << 20  # a whole long conversation fits; anything bigger is refused before it is read
+CHAT = "/chat/completions"  # the only call the agent may make with the API key
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_):  # a redirect would carry the API key to another host
+        return None
+
+
+OPENER = build_opener(NoRedirect)
+
+
+def request_body(model, body):
+    """The agent's request with the model JSON's settings on top: same sampling as the single-turn questions."""
+    body = {**body, "model": model["served_name"]}
+    if model.get("system_prompt") and isinstance(body.get("messages"), list):
+        body["messages"] = with_system(model["system_prompt"], body["messages"])
+    body.update(model.get("sampling", {}))
+    if model.get("max_tokens"):
+        body.pop("max_completion_tokens", None)
+        body["max_tokens"] = model["max_tokens"]
+    if model.get("chat_template_kwargs"):
+        body["chat_template_kwargs"] = model["chat_template_kwargs"]
+    return body
+
+
+def with_system(prompt, messages):
+    """The model JSON's system prompt first, merged into OpenCode's own system message (one system message)."""
+    if messages and isinstance(messages[0], dict) and messages[0].get("role") == "system":
+        first, content = messages[0], messages[0].get("content")
+        merged = [{"type": "text", "text": prompt}, *content] if isinstance(content, list) else f"{prompt}\n\n{content}"
+        return [{**first, "content": merged}, *messages[1:]]
+    return [{"role": "system", "content": prompt}, *messages]

@@ -45,11 +45,13 @@ def prefix(paths=PROTECTED, loopback=False):
             "sh", "-c", script, "sandbox", *drop]
 
 
-def limits(cpu_s, memory_mb):
+def limits(cpu_s, memory_mb, data_mb=None):
     def apply():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
         if memory_mb:  # None for runtimes that reserve large virtual address space (the OpenCode binary)
             resource.setrlimit(resource.RLIMIT_AS, (memory_mb << 20, memory_mb << 20))
+        if data_mb:  # caps heap per process but not PROT_NONE reservations, so OpenCode still starts
+            resource.setrlimit(resource.RLIMIT_DATA, (data_mb << 20, data_mb << 20))
         resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         if os.geteuid() == 0:  # the child becomes uid nobody, so this caps a fork bomb without touching the caller
@@ -58,7 +60,7 @@ def limits(cpu_s, memory_mb):
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False):
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False, data_mb=None):
     """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
     base = prefix(loopback=loopback)
     cmd = [*base, "bash", "-c", args] if shell else [*base, sys.executable, "-I", *args]
@@ -67,11 +69,14 @@ def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=No
            "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,
-                             preexec_fn=limits(int(timeout) + 1, memory_mb))
+                             preexec_fn=limits(int(timeout) + 1, memory_mb, data_mb))
         try:
             p.communicate(stdin.encode(), timeout=timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)  # the whole session, including the namespace's init process
+            try:  # limits() made the child a session leader, so this is the whole session
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:  # it ended on its own in the meantime
+                pass
             p.communicate()
             return "timeout", tail(out), tail(err)
         status = "ok" if p.returncode == 0 else "error"

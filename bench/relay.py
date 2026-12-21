@@ -5,6 +5,7 @@ sandbox a tiny bridge (`BRIDGE`) listens on 127.0.0.1 and forwards to that socke
 (so it never enters the sandbox), applies the model JSON's sampling settings, and counts requests, tokens and
 upstream failures, which tells a broken setup apart from a model that tried and failed.
 """
+import http.client
 import json
 import os
 import socketserver
@@ -12,48 +13,11 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from . import direct
-
-BRIDGE = r"""
-import os, socket, subprocess, sys, threading
-port, sock, cmd = int(sys.argv[1]), sys.argv[2], sys.argv[3:]
-def pump(a, b):
-    try:
-        while (data := a.recv(65536)):
-            b.sendall(data)
-    except OSError:
-        pass
-    finally:
-        for s in (a, b):
-            try:
-                s.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-def serve(server):
-    while True:
-        client, _ = server.accept()
-        upstream = socket.socket(socket.AF_UNIX)
-        upstream.connect(sock)
-        for pair in ((client, upstream), (upstream, client)):
-            threading.Thread(target=pump, args=pair, daemon=True).start()
-server = socket.create_server(("127.0.0.1", port))
-threading.Thread(target=serve, args=(server,), daemon=True).start()
-sys.exit(subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode)
-"""
-
-
-def request_body(model, body):
-    """The agent's request with the model JSON's settings on top: same sampling as the single-turn questions."""
-    body = {**body, "model": model["served_name"]}
-    body.update(model.get("sampling", {}))
-    if model.get("max_tokens"):
-        body.pop("max_completion_tokens", None)
-        body["max_tokens"] = model["max_tokens"]
-    if model.get("chat_template_kwargs"):
-        body["chat_template_kwargs"] = model["chat_template_kwargs"]
-    return body
+from .bridge import BRIDGE  # noqa: F401  (re-exported for ocagent)
+from .relaybody import CHAT, MAX_BODY, OPENER, request_body
 
 
 class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -61,8 +25,9 @@ class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
     def __init__(self, model, path, timeout):
         self.model, self.timeout, self.lock = model, timeout, threading.Lock()
-        self.stats = {"requests": 0, "upstream_errors": [], "first_token_s": None, "prompt_tokens": 0,
+        self.stats = {"requests": 0, "upstream_errors": [], "infra": 0, "first_token_s": None, "prompt_tokens": 0,
                       "completion_tokens": 0}
+        self.open, self.idle = set(), threading.Condition(self.lock)  # upstream responses still streaming
         self.started = time.perf_counter()
         super().__init__(path, Handler)
         os.chmod(path, 0o666)  # the sandbox user connects to it
@@ -79,7 +44,12 @@ class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                     self.stats[k] += v
 
     def __exit__(self, *exc):
+        """Stop serving, cut any request still streaming, and wait for its handler so nothing outlives the episode."""
         self.shutdown()
+        with self.lock:
+            for response in list(self.open):
+                response.close()
+            self.idle.wait_for(lambda: not self.open, timeout=10)
         self.server_close()
 
 
@@ -92,45 +62,71 @@ class Handler(BaseHTTPRequestHandler):
     def address_string(self):
         return "sandbox"
 
+    timeout = 120  # a client that stops sending its request does not hold a handler forever
+
     def do_GET(self):
-        self.forward(None)
+        self.reply(404, b'{"error": "only chat completions are relayed"}')
 
     def do_POST(self):
-        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        size = int(self.headers.get("Content-Length") or 0)
+        path = self.path.split("/v1", 1)[-1] if "/v1" in self.path else self.path
+        if path.split("?")[0] != CHAT or not 0 < size <= MAX_BODY:
+            return self.reply(404 if size else 400, b'{"error": "only chat completions are relayed"}')
         try:
-            body = json.loads(raw)
+            body = json.loads(self.rfile.read(size))
         except ValueError:
-            body = {}
-        self.forward(json.dumps(request_body(self.server.model, body)).encode() if isinstance(body, dict) else raw)
+            return self.reply(400, b'{"error": "request body is not JSON"}')
+        if not isinstance(body, dict):
+            return self.reply(400, b'{"error": "request body is not an object"}')
+        self.forward(json.dumps(request_body(self.server.model, body)).encode())
 
     def forward(self, data):
-        m = self.server.model
+        server, m = self.server, self.server.model
         key = os.environ.get(m.get("api_key_env", ""), "")
-        path = self.path.split("/v1", 1)[-1] if "/v1" in self.path else self.path
         headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
-        if data is not None:
-            self.server.note(requests=1)
+        server.note(requests=1)
         try:
-            response = urlopen(Request(direct.endpoint(m) + path, data, headers), timeout=self.server.timeout)
-        except HTTPError as exc:
-            self.server.note(upstream_errors=f"HTTP {exc.code}")
-            return self.reply(exc.code, exc.read())
+            response = OPENER.open(Request(direct.endpoint(m) + CHAT, data, headers), timeout=server.timeout)
+        except HTTPError as exc:  # 5xx, 408, 429 and auth are the server's fault; a 400 (too long) is the agent's
+            server.note(upstream_errors=f"HTTP {exc.code}", infra=int(direct.classify(exc.code) in direct.INFRA))
+            return self.reply(exc.code, exc.read(1 << 16))
         except (URLError, OSError, ValueError) as exc:
-            self.server.note(upstream_errors=str(exc)[:200])
+            server.note(upstream_errors=str(exc)[:200], infra=1)
             return self.reply(502, b'{"error": "model endpoint unreachable"}')
-        with response:
-            self.send_response(response.status)
-            self.send_header("Content-Type", response.headers.get("Content-Type", "application/json"))
-            self.send_header("Connection", "close")
-            self.end_headers()
+        with server.lock:
+            server.open.add(response)
+        try:
+            self.stream(response)
+        finally:
+            with server.lock:
+                server.open.discard(response)
+                server.idle.notify_all()
+            response.close()
+        self.close_connection = True
+
+    def stream(self, response):
+        self.send_response(response.status)
+        self.send_header("Content-Type", response.headers.get("Content-Type", "application/json"))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        done = "event-stream" not in response.headers.get("Content-Type", "")  # only a stream can end early
+        try:
             for line in response:
                 if line.startswith(b"data:") and b'"usage"' in line:
                     self.count(line)
                 elif line.startswith(b"data:") and b'"delta"' in line:
                     self.server.note(first_token_s=time.perf_counter() - self.server.started)
-                self.wfile.write(line)
-                self.wfile.flush()
-        self.close_connection = True
+                done = done or line.strip() in (b"data: [DONE]", b"data:[DONE]")
+                try:
+                    self.wfile.write(line)
+                    self.wfile.flush()
+                except OSError:  # the agent is gone (its episode ended): not the model server's fault
+                    return
+        except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:  # reading upstream failed
+            self.server.note(upstream_errors=f"stream cut: {exc}"[:200], infra=1)
+            return
+        if not done:  # the server dropped the stream before its end marker
+            self.server.note(upstream_errors="incomplete stream", infra=1)
 
     def count(self, line):
         try:
