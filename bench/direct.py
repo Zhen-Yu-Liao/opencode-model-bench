@@ -66,7 +66,9 @@ def chat(model, prompt, timeout):
                 if time.perf_counter() - start > timeout:  # heartbeats must not outlive the deadline
                     return result("timeout", start, first, content, reasoning, finish, usage)
                 line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+                if line.startswith("data:") and line[5:].strip() == "[DONE]":
+                    break  # some servers keep the connection open after the end marker
+                if not line.startswith("data:"):
                     continue
                 event = json.loads(line[5:])
                 if not isinstance(event, dict) or event.get("error"):
