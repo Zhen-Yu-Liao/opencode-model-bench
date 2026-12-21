@@ -5,6 +5,7 @@ allowance for activations and CUDA graphs). It refuses only when even one full-l
 """
 import json
 import os
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -23,7 +24,10 @@ def hub_json(path):
 
 
 def hub_facts(repo, revision=None):
-    """(total weight bytes, config dict) from the Hub; raises OSError if the Hub cannot be read."""
+    """(total weight bytes, config dict) from the Hub, or from a local checkpoint folder; OSError if unreadable."""
+    if os.path.isdir(repo):
+        top = [p for p in Path(repo).iterdir() if p.is_file()]
+        return sum(weight_files([(p.name, p.stat().st_size) for p in top])), json.loads(Path(repo, "config.json").read_text())
     rev = revision or "main"
     try:
         info = hub_json(f"api/models/{repo}/revision/{rev}?blobs=true")
@@ -119,8 +123,9 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     kv_tokens = int(budget // per_token) if budget > 0 else 0
     longest_prompt += len((m.get("system_prompt") or "").encode("utf-8")) // 3
     model_max = text.get("max_position_embeddings") or 32768
-    context = m.get("context") or (min(model_max, round_up(longest_prompt + m["max_tokens"]))
-                                   if m.get("max_tokens") else model_max)
+    explicit = m.get("context") or flag(m, "--max-model-len")  # what the server will be started with
+    context = int(explicit) if explicit else (min(model_max, round_up(longest_prompt + m["max_tokens"]))
+                                              if m.get("max_tokens") else model_max)
     out = {"gpu": f"{len(gpus[:tp])}× {gpus[0]['name']}", "gpu_gib": round(total / GIB, 1),
            "weights_gib": round(weight_bytes / GIB, 1), "kv_tokens": kv_tokens, "context": context,
            "kv_mib_per_1k_tokens": round(per_token * 1000 / (1 << 20), 1)}
@@ -130,8 +135,7 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     if kv_tokens < context:
         return {**out, "fits": False, "reason": f"KV cache 只放得下約 {kv_tokens} tokens，少於一個 {context} tokens 的請求；"
                                                 "請換大一點的 GPU、用量化模型、設 --kv-cache-dtype fp8 或調小 context"}
-    # A heuristic, not a hard bound: most answers stop well before max_tokens, so allow about twice the number of
-    # full-length requests the cache holds; if they all run long, vLLM queues or preempts the extra ones.
+    # Heuristic, not a bound: answers mostly stop early, so allow ~2x full-length requests (vLLM queues the rest).
     return {**out, "fits": True, "concurrency": max(1, min(concurrency, 2 * kv_tokens // context))}
 
 

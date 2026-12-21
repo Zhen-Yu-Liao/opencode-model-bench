@@ -31,6 +31,14 @@ class FitTests(unittest.TestCase):
         self.assertFalse(p["fits"])
         self.assertIn("占用", p["reason"])
 
+    def test_launch_context_and_local_checkpoints(self):
+        m = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 1024, "vllm_args": ["--max-model-len", "2048"]}
+        self.assertEqual(fit.plan(m, 512, 4, T4, facts(10.6))["context"], 2048)  # as the server is started
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "model.safetensors").write_bytes(b"x" * 1000)
+            data.save(Path(t, "config.json"), QWEN8B)
+            self.assertEqual(fit.hub_facts(t), (1000, QWEN8B))  # read from disk, no Hub request
+
     def test_context_concurrency_and_refusal(self):
         m = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384}
         big = fit.plan(m, 3000, 64, A100, facts(16.4))
