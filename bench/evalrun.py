@@ -55,10 +55,9 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
                     failures[0] = failures[0] + 1 if result["status"] in direct.INFRA else 0
                     bar.done += 1
                     bar.record("saved", f"{u} r{r}: {result['status']}", status=result["status"])
-                if failures[0] >= STOP_AFTER:
-                    stopped = True
-                elif not stopped:
-                    submit()
+            stopped = stopped or failures[0] >= STOP_AFTER  # judged once the whole batch has updated the streak
+            for _ in batch if not stopped else ():
+                submit()
     if stopped:
         bar.record("blocked", "endpoint keeps failing; fix it and run again to retry only those")
     return not stopped

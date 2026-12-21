@@ -8,7 +8,9 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from bench import data, direct, modelcfg, packs, storelock
+from concurrent.futures import wait as real_wait
+
+from bench import data, direct, evalrun, modelcfg, packs, storelock
 
 ROWS = [{"id": f"q{i}", "prompt": f"p{i}", "grader": {"kind": "exact", "answer": "a"}} for i in range(3)]
 
@@ -76,6 +78,20 @@ class ReviewSix(unittest.TestCase):
                 m = modelcfg.load("m", Path(t, "m.json"))
         self.assertEqual(m["sampling"], {"temperature": 0.3})
         self.assertNotIn("revision", m)
+
+    def test_a_success_in_the_batch_keeps_the_run_going(self):
+        statuses = iter(["ok"] + ["infra_error"] * 3 + ["ok"] * 4)
+
+        def wait_all(running, return_when):
+            real_wait(running)
+            return set(running), set()
+        qs = {f"u{i}": {"prompt": "x", "uid": f"u{i}", "benchmark": "b", "prompt_sha256": "h"} for i in range(8)}
+        with tempfile.TemporaryDirectory() as t, \
+                unittest.mock.patch.object(evalrun.direct, "chat", lambda *_: {"status": next(statuses), "answer": ""}), \
+                unittest.mock.patch.object(evalrun, "wait", wait_all):
+            ok = evalrun.ask_all(Path(t), {"id": "m"}, qs, [(u, 0) for u in qs], {"timeout_s": 5}, 4, {}, "quality")
+            self.assertTrue(ok)  # 3 failures and a success in one batch, then all fine
+            self.assertEqual(len(list(Path(t, "attempts").glob("*.json"))), 8)
 
 
 if __name__ == "__main__":
