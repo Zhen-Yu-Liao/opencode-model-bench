@@ -38,13 +38,17 @@ def classify(code):
         return "auth"
     if code == 429:
         return "quota"
-    return "infra_error" if code >= 500 else "request_error"
+    return "infra_error" if code >= 500 or code == 408 else "request_error"  # 408: the server timed out
 
 
 def split_thinking(text):
     """Remove inline <think> blocks when the server has no reasoning parser."""
     inline = "".join(m.group(0)[7:-8] for m in THINK.finditer(text))
-    return THINK.sub("", text).strip(), inline
+    text = THINK.sub("", text)
+    if "</think>" in text:  # the chat template opened the block, so only its end is in the output
+        head, _, text = text.rpartition("</think>")
+        inline += head
+    return text.strip(), inline
 
 
 def chat(model, prompt, timeout):
