@@ -20,7 +20,7 @@ s = s.replace('        self.items[sku] = (count - qty, cost)',
 open('inventory.py', 'w').write(s)
 EOF
 python fix.py && python -m pytest -q -p no:cacheprovider test_inventory.py"""
-SANDBOX = sandbox.probe() == []
+SANDBOX = os.geteuid() == 0 and sandbox.probe() == []  # agent tasks run only as root
 OPENCODE = ocagent.setup_problem({"engine": "endpoint"}) is None
 REAL = unittest.skipUnless(SANDBOX and OPENCODE, "needs the sandbox and OpenCode (set BENCH_OPENCODE)")
 

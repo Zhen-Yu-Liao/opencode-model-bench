@@ -50,7 +50,7 @@ def prefix(paths=PROTECTED, loopback=False):
             "sh", "-c", script, "sandbox", *drop]
 
 
-def limits(cpu_s, memory_mb, data_mb=None):
+def limits(cpu_s, memory_mb, data_mb=None, cap=None):
     def apply():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
         if memory_mb:  # None for runtimes that reserve large virtual address space (the OpenCode binary)
@@ -61,11 +61,13 @@ def limits(cpu_s, memory_mb, data_mb=None):
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         if os.geteuid() == 0:  # the child becomes uid nobody, so this caps a fork bomb without touching the caller
             resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
+        if cap is not None:  # a total memory cap for the whole tree, before any namespace is made
+            cap.join()
         os.setsid()
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False, data_mb=None):
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False, data_mb=None, cap=None):
     """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
     base = prefix(loopback=loopback)
     cmd = [*base, "bash", "-c", args] if shell else [*base, sys.executable, "-I", *args]
@@ -74,7 +76,7 @@ def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=No
            "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,
-                             preexec_fn=limits(int(timeout) + 1, memory_mb, data_mb))
+                             preexec_fn=limits(int(timeout) + 1, memory_mb, data_mb, cap))
         try:
             p.communicate(stdin.encode(), timeout=timeout)
         except subprocess.TimeoutExpired:

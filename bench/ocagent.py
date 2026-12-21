@@ -16,11 +16,12 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from . import events, relay, sandbox, session
+from . import events, memcap, relay, sandbox, session
 
 VERSION = "2.5.1"
 PORT = 18700
 DATA_MB = 4096  # heap cap for OpenCode and each command it runs (RLIMIT_AS would stop OpenCode from starting)
+TOTAL_MB = 8192  # all of them together, where a cgroup can be made (memcap); else only the per-process cap
 ENV = {"OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
        "OPENCODE_DISABLE_CLAUDE_CODE": "1", "XDG_CONFIG_HOME": "/tmp/oc/config", "XDG_CACHE_HOME": "/tmp/oc/cache",
        "XDG_DATA_HOME": "/tmp/oc/data", "XDG_STATE_HOME": "/tmp/oc/state", "HOME": "/tmp/oc/home"}
@@ -55,8 +56,11 @@ def install(dest="/opt/opencode"):
 
 
 def version_ok(path):
+    """True if the binary at `path` (our install, or BENCH_OPENCODE, which only the notebook's owner sets) is the
+    pinned version. The argument list is fixed and no shell is used, so nothing a model writes reaches it."""
+    cmd = [str(path), "--version"]
     try:
-        out = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout.strip()  # nosemgrep
     except (OSError, subprocess.SubprocessError):
         return False
     return out.split()[-1:] in ([VERSION], ["v" + VERSION])
@@ -106,9 +110,10 @@ def run(model, prompt, work, timeout):
             cmd = [str(PORT), sock, binary(), "run", "--standalone", "--format", "json", "--archived", "--auto",
                    "--model", f"bench/{model['served_name']}", "--", prompt]
             env = {**ENV, "OPENCODE_CONFIG_CONTENT": json.dumps(config(model))}
-            code, out, err = sandbox.run(["-c", relay.BRIDGE, *cmd], timeout=timeout, memory_mb=None, cwd=work,
-                                         env=env, loopback=True, data_mb=DATA_MB)
-            stats = dict(live.stats)
+            with memcap.Cap(TOTAL_MB) as cap:
+                code, out, err = sandbox.run(["-c", relay.BRIDGE, *cmd], timeout=timeout, memory_mb=None, cwd=work,
+                                             env=env, loopback=True, data_mb=DATA_MB, cap=cap)
+            stats, memory_cap = dict(live.stats), cap.label()
     lines = out.splitlines()
     answer, errors, tokens, _ = events.metrics(lines)
     if stats["requests"] == 0:
@@ -122,4 +127,4 @@ def run(model, prompt, work, timeout):
             "ttft_s": stats["first_token_s"], "prompt_tokens": stats["prompt_tokens"] or tokens.get("input"),
             "completion_tokens": stats["completion_tokens"] or tokens.get("output"),
             "transcript": [e for e in map(session.parse, lines[-200:]) if e],
-            "stderr": err[-2000:], "exit": code}
+            "stderr": err[-2000:], "exit": code, "memory_cap": memory_cap}

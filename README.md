@@ -73,7 +73,7 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 `agent` 類題目用固定版本的 OpenCode（2.5.1，`bench/ocagent.py`）當 agent 殼：OpenCode 在任務的工作目錄裡用自己的工具（shell、讀寫檔、搜尋）完成任務，結束（完成、時間或 context 用完）後把隱藏的檢查檔寫回工作目錄並執行，通過才算對，所以改掉測試檔沒有用。
 
 - 全部在 Colab 內：notebook 從 npm 下載 OpenCode 的 linux-x64 執行檔（核對官方 sha512，不需要 Node.js），放在 `/opt/opencode`。
-- OpenCode 在沙盒裡跑（uid nobody、沒有網路、Drive／家目錄／repo 被蓋住），只能透過主機端的 relay（Unix socket）連到模型；relay 只轉送 chat completions（不跟隨轉址、請求上限 16 MiB），API key 留在沙盒外，模型 JSON 的採樣參數與 system prompt 照樣套用。OpenCode 和它執行的每個指令各有 4 GiB 的 heap 上限。問使用者的 `question` 工具和網路工具關閉，專案層級設定檔不讀。
+- OpenCode 在沙盒裡跑（uid nobody、沒有網路、Drive／家目錄／repo 被蓋住），只能透過主機端的 relay（Unix socket）連到模型；relay 只轉送 chat completions（不跟隨轉址、請求上限 16 MiB），API key 留在沙盒外，模型 JSON 的採樣參數與 system prompt 照樣套用。OpenCode 和它執行的每個指令各有 4 GiB 的 heap 上限；能建 cgroup 時（cgroup v1，或已委派 memory 控制器的 v2）所有程序加總再限 8 GiB，結果的 `memory_cap` 欄會寫明實際用的是哪一種，建不了時只剩每程序上限。問使用者的 `question` 工具和網路工具關閉，專案層級設定檔不讀。
 - vLLM 模型的 JSON 要有 `tool_parser`（例如 Qwen3 用 `hermes`），vLLM 才會開 tool calling。
 - 設定失敗和模型失敗分開記：沒有 `tool_parser`、OpenCode 沒裝或啟動失敗、整場沒有打到模型，狀態是 `setup_error`，不計分、下次重跑；模型有被呼叫過，就依檢查結果算對錯。模型服務本身出錯是 `infra_error`。
 
