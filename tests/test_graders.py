@@ -54,6 +54,10 @@ class GraderTests(unittest.TestCase):
         self.assertFalse(grade.score(math, "\\boxed{\\frac{1}{3}}"))
         self.assertTrue(grade.score({"kind": "int", "value": 70}, "...\\boxed{070}"))
         self.assertFalse(grade.score({"kind": "int", "value": 70}, "\\boxed{71}"))
+        self.assertFalse(grade.score(mc, "Answer: C or D"))
+        self.assertTrue(grade.score(mc, "Answer: C. A short reason."))
+        self.assertFalse(grade.score({"kind": "int", "value": 5}, "Steps give 70.5, so it is unclear"))
+        self.assertTrue(grade.score({"kind": "int", "value": 5}, "5"))
         text = {"kind": "exact_norm", "value": "Marie Curie"}
         self.assertTrue(grade.score(text, "Explanation...\nAnswer: marie curie."))
         self.assertFalse(grade.score(text, "Answer: Pierre Curie"))
