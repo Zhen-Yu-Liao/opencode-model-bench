@@ -1,0 +1,96 @@
+import base64
+import json
+import pickle
+import sys
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_openai import FakeModel  # noqa: E402
+
+from bench import data, eval as bench_eval, lcb, packbuild, sandbox  # noqa: E402
+
+ADD = "```python\nclass Solution:\n    def add(self, a, b):\n        return a + b\n```"
+SUM = "```python\nprint(sum(map(int, input().split())))\n```"
+
+
+def encoded(tests):
+    return base64.b64encode(zlib.compress(pickle.dumps(json.dumps(tests)))).decode()
+
+
+def lcb_row(qid, difficulty, tests, func=None):
+    public, private = tests[:1], tests[1:]
+    return {"question_id": qid, "difficulty": difficulty, "question_content": f"Solve {qid}.",
+            "starter_code": "class Solution:\n    def add(self, a, b):" if func else "",
+            "public_test_cases": json.dumps(public), "private_test_cases": encoded(private),
+            "metadata": json.dumps({"func_name": func} if func else {}), "contest_date": "2025-03-01T00:00:00"}
+
+
+FUNC = [{"testtype": "functional", "input": "1\n2", "output": "3"},
+        {"testtype": "functional", "input": "-4\n4", "output": "0"}]
+STDIN = [{"testtype": "stdin", "input": "1 2 3\n", "output": "6\n"},
+         {"testtype": "stdin", "input": "10 -1\n", "output": "9"}]
+ROWS = [lcb_row("add", "medium", FUNC, "add"), lcb_row("sum", "hard", STDIN), lcb_row("easy1", "easy", STDIN)]
+
+
+class SandboxTests(unittest.TestCase):
+    def test_probe_blocks_private_folder_and_network(self):
+        with tempfile.TemporaryDirectory() as private:
+            Path(private, "secret").write_text("x")
+            self.assertEqual(sandbox.probe((private,)), [])
+
+    def test_timeout_and_errors(self):
+        with sandbox.workdir() as w:
+            Path(w, "loop.py").write_text("while True: pass")
+            Path(w, "boom.py").write_text("raise SystemExit(3)")
+            self.assertEqual(sandbox.run(["loop.py"], timeout=1, cwd=w)[0], "timeout")
+            self.assertEqual(sandbox.run(["boom.py"], cwd=w)[0], "error")
+
+    def test_private_tests_refuse_objects(self):
+        self.assertEqual(lcb.private_tests(encoded(STDIN)), STDIN)
+        evil = base64.b64encode(zlib.compress(pickle.dumps(Path("/")))).decode()
+        with self.assertRaises(pickle.UnpicklingError):
+            lcb.private_tests(evil)
+
+    def test_output_comparison(self):
+        self.assertTrue(lcb.same_output("1.0000001 2\n", "1.0 2"))
+        self.assertFalse(lcb.same_output("1 2", "1 3"))
+        self.assertFalse(lcb.same_output("1", "1\n2"))
+
+
+class CodePackTests(unittest.TestCase):
+    def test_build_grade_and_end_to_end(self):
+        with tempfile.TemporaryDirectory() as t:
+            folder = packbuild.build("livecodebench-v6", t, rows=ROWS)
+            meta = data.load(folder / "pack.json")
+            self.assertEqual((meta["available"], meta["skipped_rows"]), (2, 1))
+            qs = {q["id"]: q for q in data.jsonl(folder / "questions.jsonl")}
+            self.assertEqual(qs["add"]["grader"]["func_name"], "add")
+            spec = {**qs["add"]["grader"], "tests_path": str(folder / qs["add"]["grader"]["tests"])}
+            self.assertTrue(lcb.grade(spec, ADD)["passed"])
+            self.assertFalse(lcb.grade(spec, ADD.replace("a + b", "a - b"))["passed"])
+            self.assertFalse(lcb.grade(spec, "no code here")["passed"])
+            stdin = {**qs["sum"]["grader"], "tests_path": str(folder / qs["sum"]["grader"]["tests"])}
+            self.assertTrue(lcb.grade(stdin, SUM)["passed"])
+            net = "```python\nimport socket\nsocket.create_connection(('1.1.1.1', 53), 2)\nprint(6)\n```"
+            self.assertFalse(lcb.grade(stdin, net)["passed"])
+
+            answers = {qs["add"]["prompt"]: ADD, qs["sum"]["prompt"]: "```python\nprint(0)\n```"}
+            store, out = Path(t, "store"), Path(t, "out")
+            store.mkdir()
+            with FakeModel(answers) as fake:
+                data.save(Path(t, "m.json"), {"engine": "endpoint", "base_url": fake.url, "served_name": "fake",
+                                              "gpu_label": "cpu"})
+                data.save(Path(t, "eval.json"), {"suite_root": t, "suites": [{"pack": "livecodebench-v6/v1"}],
+                                                 "models": {"coder": "m.json"}, "speed_sample": 0})
+                args = ["--config", str(Path(t, "eval.json")), "--store", str(store), "--out", str(out)]
+                self.assertEqual(bench_eval.main(["run", *args]), 0)
+            summary = json.loads((out / "summary.json").read_text())["summary"][0]
+            self.assertEqual((summary["correct"], summary["scored"]), (1, 2))
+            self.assertEqual(len(list((store / "cache" / "code").glob("*.json"))), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
