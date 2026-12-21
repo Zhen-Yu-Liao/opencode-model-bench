@@ -44,4 +44,6 @@ def endpoint(m, concurrency, log, port=8000, timeout=3600):
         data.save(spec, {"engine": "vllm", "weights": m["hf_repo"], "served_name": m["served_name"],
                          "port": port, "extra_args": vllm_args(m, concurrency)})
         with serve(spec, log, timeout=timeout) as url:
-            yield {**m, "base_url": url}
+            managed = {**m, "base_url": url}
+            managed.pop("base_url_env", None)  # direct.endpoint prefers the env var: point it at this server
+            yield managed
