@@ -1,9 +1,14 @@
 """Numbers behind the evaluation dashboard. Holds ids, scores and timings only, never prompts or answers."""
+import hashlib
+import hmac
 import random
+import secrets
 from collections import defaultdict
 from statistics import mean
 
 from . import data
+
+TAG_KEY = secrets.token_bytes(16)  # per report run: tags tell versions apart but cannot confirm a guessed prompt
 
 
 def flat(settings, prefix=""):
@@ -12,7 +17,7 @@ def flat(settings, prefix=""):
         if isinstance(v, dict):
             out.update(flat(v, f"{prefix}{k}."))
         elif k == "system_prompt" and v:  # the text stays private; versions are still told apart
-            out[f"{prefix}{k}"] = f"#{data.digest(v)[:8]}"
+            out[f"{prefix}{k}"] = "#" + hmac.new(TAG_KEY, str(v).encode(), hashlib.sha256).hexdigest()[:8]
         else:
             out[f"{prefix}{k}"] = v
     return out

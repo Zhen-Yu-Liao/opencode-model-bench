@@ -41,7 +41,7 @@ class DashboardTests(unittest.TestCase):
             text, info = dashboard_data(t / "out/dashboard.html")
         for q in SMOKE:  # no 30-character window of any question prompt reaches the page
             p = q["prompt"]
-            for i in range(0, max(1, len(p) - 29), 10):
+            for i in range(0, max(1, len(p) - 29)):
                 self.assertNotIn(p[i:i + 30], text)
         labels = {m["folder"]: m["label"] for m in info["models"]}
         self.assertTrue(labels["alpha_l4_v1"].startswith("alpha v1（") and "temperature=0.6" in labels["alpha_l4_v1"])
