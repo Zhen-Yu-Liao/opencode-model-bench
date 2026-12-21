@@ -64,6 +64,8 @@ def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False):
             p.communicate()
             return "timeout", tail(out), tail(err)
         status = "ok" if p.returncode == 0 else "error"
+        if status == "ok" and out.seek(0, os.SEEK_END) > OUTPUT_BYTES:
+            status = "output_limit"  # only the tail is kept, so the output cannot be graded as complete
         return status, tail(out), tail(err)
 
 

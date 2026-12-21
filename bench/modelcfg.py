@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from . import data, hardware
+from . import data, direct, hardware
 
 SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
 # Engine flags that change speed or memory, never the tokens a request produces.
@@ -74,7 +74,10 @@ def answer_settings(m):
         settings["vllm_args"] = args
     if m["engine"] == "endpoint":
         settings["served_name"] = m["served_name"]
-        settings["endpoint"] = m.get("base_url_env") or m.get("base_url")  # a different server is a different model
+        try:  # the resolved URL: a different server is a different model
+            settings["endpoint"] = direct.endpoint(m)
+        except ValueError:
+            settings["endpoint"] = m.get("base_url_env") or m.get("base_url")
     return settings
 
 
