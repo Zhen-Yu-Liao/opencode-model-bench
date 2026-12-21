@@ -77,6 +77,10 @@ class SandboxTests(unittest.TestCase):
         self.assertTrue(lcb.same_output("1.0000001 2\n", "1.0 2"))
         self.assertFalse(lcb.same_output("1 2", "1 3"))
         self.assertFalse(lcb.same_output("1", "1\n2"))
+        self.assertFalse(lcb.same_output("nan", "5"))
+        self.assertFalse(lcb.same_output("12345678901234567891", "12345678901234567890"))
+        self.assertFalse(lcb.strict_equal(True, 1))
+        self.assertTrue(lcb.strict_equal([1, {"a": 2.0}], [1, {"a": 2}]))
 
 
 @NEEDS
@@ -96,6 +100,9 @@ class CodePackTests(unittest.TestCase):
             self.assertTrue(lcb.grade(stdin, SUM)["passed"])
             net = "```python\nimport socket\nsocket.create_connection(('1.1.1.1', 53), 2)\nprint(6)\n```"
             self.assertFalse(lcb.grade(stdin, net)["passed"])
+            plant = ADD.replace("return a + b", "__import__('os').symlink('/root/.planted', 'args1.txt') or a + b")
+            self.assertFalse(lcb.grade(spec, plant)["passed"])
+            self.assertFalse(Path("/root/.planted").exists())
 
             answers = {qs["add"]["prompt"]: ADD, qs["sum"]["prompt"]: "```python\nprint(0)\n```"}
             store, out = Path(t, "store"), Path(t, "out")

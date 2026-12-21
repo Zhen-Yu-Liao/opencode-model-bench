@@ -36,7 +36,7 @@ class CodeGrader:
                 print(f"Code questions left unscored: the sandbox can still reach {self.blocked}", flush=True)
         if self.blocked:
             return None
-        path = self.cache / (data.digest([answer, spec["tests_sha256"], lcb.VERSION]) + ".json")
+        path = self.cache / (data.digest([answer, spec["tests_sha256"], spec.get("func_name"), lcb.VERSION]) + ".json")
         if not path.exists():
             data.save(path, lcb.grade(spec, answer))
         return data.load(path)["passed"]
