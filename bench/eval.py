@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import data, evalrun, launch, modelcfg, packs, scoring, storage, storelock
+from . import data, evalrun, fit, launch, modelcfg, packs, scoring, storage, storelock
 
 
 def config(path, overrides, only):
@@ -27,13 +27,29 @@ def config(path, overrides, only):
     return cfg
 
 
+def check_fit(cfg, name, m, qs):
+    """GPU capacity check for vLLM models; also fills an unset context so it is part of the version."""
+    if m["engine"] != "vllm" or not cfg.get("fit_check", True):
+        return None
+    try:
+        p = fit.plan(m, fit.prompt_tokens(qs), int(m.get("concurrency", cfg.get("concurrency", 1))))
+    except (OSError, KeyError, ValueError) as exc:
+        p = {"fits": False, "reason": f"無法估算：{exc}"}
+    if p.get("context") and not m.get("context"):
+        m["context"] = p["context"]
+    print(fit.describe(name, p), flush=True)
+    return p
+
+
 def plan(cfg, store, write=False):
     qs = packs.questions(cfg)
     rows = []
     for name, path in cfg["models"].items():
         m = modelcfg.load(name, path)
         m["engine_version"] = launch.engine_version(m)
-        folder, n, changed = modelcfg.version(store, m, write=write)
+        m["fit"] = check_fit(cfg, name, m, qs)
+        refused = m["fit"] is not None and not m["fit"]["fits"]
+        folder, n, changed = modelcfg.version(store, m, write=write and not refused)
         jobs = sum(q["repeats"] for q in qs.values())
         have = sum(evalrun.done(folder / "attempts" / packs.attempt_name(u, r), q)
                    for u, q in qs.items() for r in range(q["repeats"]))
@@ -69,10 +85,16 @@ def main(argv=None):
         for i, (m, folder, n, _, _, _, _) in enumerate(rows, 1):
             print(f"Model {i}/{len(rows)}: {m['id']} v{n}", flush=True)
             concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
+            if m["fit"] is not None:
+                if not m["fit"]["fits"]:
+                    print(f"Skipped {m['id']}: {m['fit']['reason']}", flush=True)
+                    ok = False
+                    continue
+                concurrency = m["fit"]["concurrency"]
             meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
                     "served_name": m["served_name"]}
             with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
-                ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
+                ok = evalrun.run_model(folder, live, qs, cfg, meta, concurrency) and ok
         scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
     return 0 if ok else 2
 

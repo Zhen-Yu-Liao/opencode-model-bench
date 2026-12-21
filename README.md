@@ -43,6 +43,17 @@ python -m bench run --config configs/experiment.json --profile qwen-t4-default \
 
 CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳。只有前後都見到一台 VM、正的穩定費率、帳戶差額無明顯矛盾時，才用「費率 × 區間」估算。可能延遲扣帳，也無法排除區間內短暫變動；多模型同窗只列整窗。安裝、首次下載請在計量前做完，暖機含在內；管控 vLLM 另記啟動到 API 可用時間（包含服務準備工作，非引擎純載入計時）。
 
+## v1：在 Colab 一鍵跑（建議從這裡開始）
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/main/notebooks/eval.ipynb)
+
+1. 執行階段選 GPU；GPQA 與 HLE 需要在 Colab「密鑰」存 `HF_TOKEN`（帳號要先同意兩個資料集的條款）。
+2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/example-vllm.json` 複製。
+3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
+4. 想先確認環境，把 `SMOKE_TEST = True`，只跑內建的 12 題。
+
+模型 JSON 常用欄位：`hf_repo`、`revision`、`quantization`、`dtype`、`max_tokens`、`context`（不寫時取 max_tokens 加最長題目，進位到 4096）、`sampling`（不寫的值讀模型的 generation_config）、`chat_template_kwargs`、`reasoning_parser`、`vllm_args`（例如 `["--kv-cache-dtype", "fp8"]`）、`concurrency`。已經在別處啟動的服務用 `"engine": "endpoint"` 和 `base_url`。
+
 ## v1：直連 API 的多模型評測（`bench.eval`）
 
 一般題目直接打 OpenAI 相容 API（vLLM 或已啟動的端點），不經 OpenCode。每個模型一份 JSON，`experiment` 設定檔的 `models` 寫「名稱 → JSON」；也可以在指令加 `--model 名稱=路徑`。
