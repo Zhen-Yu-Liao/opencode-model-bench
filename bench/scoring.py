@@ -57,14 +57,19 @@ def summarize(rows):
     for (folder, bench), rs in sorted(groups.items()):
         scored = [r for r in rs if r["correct"] is not None]
         k = sum(r["correct"] for r in scored)
+        per_q = defaultdict(list)  # repeats of one question are averaged, so n counts questions
+        for r in scored:
+            per_q[r["uid"]].append(float(r["correct"]))
+        means = [sum(v) / len(v) for v in per_q.values()]
         summary.append({"folder": folder, "model": rs[0]["model"], "benchmark": bench, "answered": len(rs),
-                        "scored": len(scored), "correct": k, "accuracy": k / len(scored) if scored else None,
-                        "ci95": wilson(k, len(scored)),
+                        "scored": len(scored), "correct": k, "questions": len(means),
+                        "accuracy": sum(means) / len(means) if means else None,
+                        "ci95": wilson(sum(means), len(means)),
                         "statuses": dict(sorted({s: sum(r["status"] == s for r in rs)
                                                  for s in {r["status"] for r in rs}}.items()))})
     speed = defaultdict(list)
     for r in rows:
-        if r["phase"] == "speed":
+        if r["phase"] == "speed" and r["status"] == "ok":
             speed[r["folder"]].append(r)
     timing = [{"folder": f, "samples": len(rs), "ttft_s": med(r["ttft_s"] for r in rs),
                "total_s": med(r["total_s"] for r in rs), "output_tok_s": med(r["output_tok_s"] for r in rs)}
