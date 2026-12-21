@@ -1,1 +1,1 @@
-{"category": "debugging", "check": "python -m pytest -q -p no:cacheprovider test_inventory.py test_hidden.py", "max_steps": 25}
+{"category": "debugging", "checks": ["test_inventory.py", "test_hidden.py"], "remote": ["inventory"], "max_steps": 25}

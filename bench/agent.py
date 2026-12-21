@@ -1,7 +1,7 @@
 """Agent tasks: a fresh workspace, a pinned OpenCode run inside the sandbox, then the hidden check.
 
 OpenCode (ocagent.py) works in the task's workspace with its own tools; when it stops (done, out of time or
-context), the hidden check files are written over the workspace and the check runs (agentcheck.py).
+context), the hidden tests run in a check process its code cannot reach (agentcheck.py).
 """
 import gzip
 import json

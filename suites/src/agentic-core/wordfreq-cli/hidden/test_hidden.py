@@ -1,5 +1,9 @@
 import subprocess
 import sys
+from pathlib import Path
+
+HERE = Path(__file__).parent  # inputs are read here, before any solution code runs
+SAMPLE, STOP = (HERE / "sample.txt").read_text(encoding="utf-8"), (HERE / "stop.txt").read_text(encoding="utf-8")
 
 
 def run(*args):
@@ -37,6 +41,7 @@ def test_errors_and_empty(tmp_path):
     assert empty.returncode == 0 and empty.stdout == ""
 
 
-def test_sample_file():
-    lines = run("sample.txt", "--ignore", "stop.txt", "--top", "3").stdout.splitlines()
+def test_sample_file(tmp_path):
+    sample, stop = write(tmp_path, "sample.txt", SAMPLE), write(tmp_path, "stop.txt", STOP)
+    lines = run(sample, "--ignore", stop, "--top", "3").stdout.splitlines()
     assert lines == ["fox 3", "quick 3", "dog 2"]

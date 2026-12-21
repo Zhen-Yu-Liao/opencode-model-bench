@@ -1,12 +1,15 @@
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
+
+SEED = (Path(__file__).parent / "seed.sql").read_text(encoding="utf-8")  # read before any solution code runs
 
 
 def build(tmp_path):
     db = tmp_path / "shop.db"
     with sqlite3.connect(db) as con:
-        con.executescript(open("seed.sql", encoding="utf-8").read())
+        con.executescript(SEED)
     return db
 
 

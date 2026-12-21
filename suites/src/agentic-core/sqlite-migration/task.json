@@ -1,1 +1,1 @@
-{"category": "data-engineering", "check": "python -m pytest -q -p no:cacheprovider test_hidden.py", "max_steps": 25}
+{"category": "data-engineering", "checks": ["test_hidden.py"], "max_steps": 25}

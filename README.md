@@ -72,7 +72,7 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 
 ### Agentic 軌：多輪 bash agent
 
-`agent` 類題目用固定版本的 OpenCode（2.5.1，`bench/ocagent.py`）當 agent 殼：OpenCode 在任務的工作目錄裡用自己的工具（shell、讀寫檔、搜尋）完成任務，結束（完成、時間或 context 用完）後把隱藏的檢查檔寫回工作目錄並執行，通過才算對，所以改掉測試檔沒有用。
+`agent` 類題目用固定版本的 OpenCode（2.5.1，`bench/ocagent.py`）當 agent 殼：OpenCode 在任務的工作目錄裡用自己的工具（shell、讀寫檔、搜尋）完成任務，結束（完成、時間或 context 用完）後在獨立的評分程序裡跑隱藏測試，通過才算對；隱藏測試不會放進工作目錄，改掉那裡的測試檔沒有用。
 
 - 全部在 Colab 內：notebook 從 npm 下載 OpenCode 的 linux-x64 執行檔（核對官方 sha512，不需要 Node.js），放在 `/opt/opencode`。
 - OpenCode 在沙盒裡跑（uid nobody、沒有網路、Drive／家目錄／repo 被蓋住），只能透過主機端的 relay（Unix socket）連到模型；relay 只轉送 chat completions（不跟隨轉址、請求上限 16 MiB），API key 留在沙盒外，模型 JSON 的採樣參數與 system prompt 照樣套用。OpenCode 和它執行的每個指令各有 4 GiB 的 heap 上限；能建 cgroup 時（cgroup v1，或已委派 memory 控制器的 v2）所有程序加總再限 8 GiB，結果的 `memory_cap` 欄會寫明實際用的是哪一種，建不了時只剩每程序上限。問使用者的 `question` 工具和網路工具關閉，專案層級設定檔不讀。
@@ -82,7 +82,7 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 | 題包 | 內容 | 題數 |
 |---|---|---|
 | `agentic-core`（在 repo） | 原創的跨領域任務：除錯、髒資料報表、log 事故分析、SQLite 遷移、依規格做 CLI | 5 |
-| `aider-polyglot-python`（建在 Drive） | Aider polyglot benchmark 的 Python 題（Exercism，固定 commit） | 全部 |
+| `aider-polyglot-python`（建在 Drive） | Aider polyglot benchmark 的 Python 題（Exercism，固定 commit）；建包時每題用官方參考解跑一次隔離評分，參考解沒過或起始程式碼就過的題不收 | 32 |
 
 ```bash
 python -m bench.agentpack polyglot --out /content/drive/MyDrive/LLMBench/suites
@@ -93,7 +93,8 @@ python -m bench.agentpack suites/src/agentic-core --out suites/packs   # 修改�
 - 對話會越來越長；context 不夠時該回合結束並照當下的工作目錄評分。要測長流程，模型 JSON 的 `context` 可以設大一點。
 - 舊的 15 個 OpenCode 案例（qwen38benchmark.zip）還沒轉進來：壓縮檔太大，這次讀不到內容。轉換方式是每案放成 `suites/src/<題包>/<案名>/`（`task.json`、`prompt.md`、`workspace/`、`hidden/`）再用上面的指令建置。
 - agent 題一次只跑一題（所有回合都用同一個沙盒帳號，同時跑可能互相干擾），併發設定只影響單輪題。repo 目錄本身在沙盒裡也被蓋住，模型讀不到題目原始檔裡的隱藏檢查。agent 題只在 root 下跑（Colab 就是 root）；非 root 時記為 skipped 並寫明原因，因為那時模型下的指令會和你同一個 uid，碰得到你其他沒被蓋住的檔案。
-- 評分時 pytest 以隔離模式執行、不載入工作目錄的 conftest.py、pytest.ini 或同名的 pytest.py，並以 JUnit 報告判定（至少一個測試、沒有失敗、錯誤或略過），不看結束碼。模型的程式碼仍會在測試行程裡被 import，所以刻意竄改 pytest 內部的作弊無法完全排除。
+- 評分程序（`bench/checkrun.py`）在沙盒裡從自己的暫存資料夾跑 pytest，不把工作目錄放進 `sys.path`、不載入那裡的 conftest.py 或 pytest.ini。題目要 import 的解答模組（task.json 的 `remote`）由另一個行程載入，評分程序只透過 `bench/rpc.py` 呼叫它，傳回來的只有數字、字串、串列這類純資料；所有測試檔讀完之後才會啟動模型的程式碼。評分程序設成不可 dump，同 uid 的模型行程讀不到它的記憶體；它先殺掉沙盒裡其他行程，再印出帶有 nonce 的結果行，只有這一行算數，所以模型的程式碼可以讓測試失敗，但無法回報通過。
+- 仍由模型決定的部分：測試拿模型自己定義的類別互相比較時，用的是模型寫的 `__eq__`（例如 dot-dsl、zipper 這類題目），這和原本的 Exercism 測試相同；Polyglot 的測試檔本來就在工作目錄裡，模型可以照著期望值硬寫答案，這是 Aider 原設計的限制。
 - 速度抽樣只取單輪題，不含 agent 題。agent 題的 OpenCode 事件紀錄（最後 200 筆）存在各題的 attempt JSON（`transcript`），另記模型呼叫次數與 token。
 
 ### 報表：`dashboard.html`
