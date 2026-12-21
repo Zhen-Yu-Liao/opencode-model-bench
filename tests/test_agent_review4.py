@@ -6,7 +6,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from bench import agent, agentcheck, agentpack, data, sandbox
+from bench import agent, agentcheck, agentpack, data, packs, sandbox
 
 
 class AgentReview4(unittest.TestCase):
@@ -15,6 +15,11 @@ class AgentReview4(unittest.TestCase):
             agentpack.question("t", "x", "p", {}, {}, "cd src && python -m pytest -q")
         cmd, n = agentcheck.PYTEST.subn(r"\1 -I -m pytest", "python3 -m pytest -q t.py")
         self.assertEqual((cmd, n), ("python3 -I -m pytest -q t.py", 1))
+
+    def test_runs_and_reports_share_a_single_turn_speed_sample(self):
+        qs = {**{f"a/v1/t{i}": {"grader": {"kind": "agent"}} for i in range(5)},
+              **{f"s/v1/q{i}": {"grader": {"kind": "exact"}} for i in range(3)}}
+        self.assertEqual(packs.sample_of({"speed_sample": 5}, qs), ["s/v1/q0", "s/v1/q1", "s/v1/q2"])
 
     def test_take_limits_a_folder_pack(self):
         with tempfile.TemporaryDirectory() as t:

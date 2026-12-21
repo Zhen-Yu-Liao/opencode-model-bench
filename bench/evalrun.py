@@ -55,10 +55,9 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
                     failures[0] = failures[0] + 1 if result["status"] in direct.INFRA else 0
                     bar.done += 1
                     bar.record("saved", f"{u} r{r}: {result['status']}", status=result["status"])
-                if failures[0] >= STOP_AFTER:
-                    stopped = True
-                elif not stopped:
-                    submit()
+            stopped = stopped or failures[0] >= STOP_AFTER  # judged once the whole batch has updated the streak
+            for _ in batch if not stopped else ():
+                submit()
     if stopped:
         bar.record("blocked", "endpoint keeps failing; fix it and run again to retry only those")
     return not stopped
@@ -69,8 +68,7 @@ def run_model(folder, model, qs, cfg, meta, concurrency=None):
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     started = time.time()
     ok = ask_all(folder, model, qs, jobs, cfg, concurrency, meta, "quality")
-    single = {u: q for u, q in qs.items() if q["grader"]["kind"] != "agent"}  # speed is single-turn only
-    sample = packs.sample_of(cfg, single)
+    sample = packs.sample_of(cfg, qs)
     if ok and sample:
         ok = ask_all(folder, model, qs, [(u, 0) for u in sample], cfg, 1, meta, "speed")
     with (folder / "runs.jsonl").open("a", encoding="utf-8") as log:
