@@ -10,6 +10,7 @@ import os
 import resource
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,8 @@ def prefix(paths=PROTECTED):
     mask = " ".join(shlex.quote(p) for p in hide)
     script = f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=700 tmpfs "$d" 2>/dev/null; done; exec "$@"'
     drop = ["setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups", "--"]
-    return ["unshare", "-nm", "--propagation", "private", "sh", "-c", script, "sandbox", *drop]
+    return ["unshare", "-nm", "--fork", "--pid", "--propagation", "private",
+            "sh", "-c", script, "sandbox", *drop]
 
 
 def limits(cpu_s, memory_mb):
@@ -42,18 +44,23 @@ def limits(cpu_s, memory_mb):
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None):
-    """Run `python -I args...` in the sandbox. Returns (status, stdout, stderr)."""
-    cmd = [*prefix(), sys.executable, "-I", *args]
-    env = {"PATH": "/usr/bin:/bin", "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8"}
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False):
+    """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
+    cmd = [*prefix(), "bash", "-c", args] if shell else [*prefix(), sys.executable, "-I", *args]
+    path = ":".join(dict.fromkeys([os.path.dirname(sys.executable), "/usr/local/bin", "/usr/bin", "/bin"]))
+    env = {"PATH": path, "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8",
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         env=env, cwd=cwd, preexec_fn=limits(int(timeout) + 1, memory_mb), errors="replace")
     try:
-        p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, env=env,
-                           cwd=cwd, preexec_fn=limits(int(timeout) + 1, memory_mb))
+        out, err = p.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)  # the whole session, including the namespace's init process
+        p.communicate()
         return "timeout", "", ""
     if p.returncode != 0:
-        return "error", p.stdout[-2000:], p.stderr[-2000:]
-    return "ok", p.stdout, p.stderr
+        return "error", out[-4000:], err[-4000:]
+    return "ok", out, err
 
 
 PROBE = """
