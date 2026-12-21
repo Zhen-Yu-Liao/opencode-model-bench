@@ -1,0 +1,95 @@
+"""Streaming client for one OpenAI-compatible chat completion, with client-side timings."""
+import json
+import os
+import re
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+INFRA = {"infra_error", "auth", "quota"}
+THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+def endpoint(model):
+    url = os.environ.get(model.get("base_url_env", ""), "") or model.get("base_url", "")
+    if not url.startswith(("http://127.0.0.1", "http://localhost", "https://")):
+        raise ValueError(f"{model['id']}: base_url must be HTTPS or a loopback HTTP address")
+    return url.rstrip("/")
+
+
+def body(model, prompt):
+    req = {"model": model["served_name"], "stream": True, "stream_options": {"include_usage": True},
+           "messages": [{"role": "user", "content": prompt}]}
+    if model.get("system_prompt"):
+        req["messages"].insert(0, {"role": "system", "content": model["system_prompt"]})
+    req.update(model.get("sampling", {}))
+    if model.get("max_tokens"):
+        req["max_tokens"] = model["max_tokens"]
+    if model.get("chat_template_kwargs"):
+        req["chat_template_kwargs"] = model["chat_template_kwargs"]
+    return req
+
+
+def classify(code):
+    if code in {401, 403}:
+        return "auth"
+    if code == 429:
+        return "quota"
+    return "infra_error" if code >= 500 else "request_error"
+
+
+def split_thinking(text):
+    """Remove inline <think> blocks when the server has no reasoning parser."""
+    inline = "".join(m.group(0)[7:-8] for m in THINK.finditer(text))
+    return THINK.sub("", text).strip(), inline
+
+
+def chat(model, prompt, timeout):
+    key = os.environ.get(model.get("api_key_env", ""), "")
+    headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
+    req = Request(endpoint(model) + "/chat/completions", json.dumps(body(model, prompt)).encode(), headers)
+    start = time.perf_counter()
+    first, content, reasoning, finish, usage = None, [], [], None, None
+    try:
+        with urlopen(req, timeout=timeout) as response:
+            for raw in response:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:") or line == "data: [DONE]":
+                    continue
+                event = json.loads(line[5:])
+                usage = event.get("usage") or usage
+                for choice in event.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    think = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                    text = delta.get("content") or ""
+                    if (think or text) and first is None:
+                        first = time.perf_counter() - start
+                    reasoning.append(think)
+                    content.append(text)
+                    finish = choice.get("finish_reason") or finish
+                if time.perf_counter() - start > timeout:
+                    return result("timeout", start, first, content, reasoning, finish, usage)
+    except HTTPError as exc:
+        return {**result(classify(exc.code), start, first, content, reasoning, finish, usage),
+                "error": f"HTTP {exc.code}"}
+    except (URLError, ConnectionError) as exc:
+        return {**result("infra_error", start, first, content, reasoning, finish, usage), "error": str(exc)}
+    except TimeoutError:
+        return result("timeout", start, first, content, reasoning, finish, usage)
+    except ValueError as exc:
+        return {**result("infra_error", start, first, content, reasoning, finish, usage),
+                "error": f"bad stream: {exc}"}
+    return result("ok", start, first, content, reasoning, finish, usage)
+
+
+def result(status, start, first, content, reasoning, finish, usage):
+    answer, inline = split_thinking("".join(content))
+    status = "truncated" if status == "ok" and finish == "length" else status
+    usage = usage or {}
+    total = time.perf_counter() - start
+    out_tokens = usage.get("completion_tokens")
+    decode = total - first if first is not None else None
+    return {"status": status, "answer": answer, "reasoning": "".join(reasoning) + inline,
+            "finish_reason": finish, "ttft_s": first, "total_s": total,
+            "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": out_tokens,
+            "output_tok_s": out_tokens / decode if out_tokens and decode else None}
