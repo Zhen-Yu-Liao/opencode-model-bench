@@ -27,7 +27,7 @@ class FourthReview(unittest.TestCase):
     @unittest.skipUnless(os.geteuid() == 0 and shutil.which("setpriv"), "needs root to become an ordinary user")
     def test_without_root_private_folders_stay_hidden_and_children_die(self):
         script = ("import sys, time; sys.path.insert(0, sys.argv[1]); from bench import sandbox\n"
-                  "print(sandbox.probe(('/root',)))\n"
+                  "print(sandbox.probe(('/root', sandbox.REPO)))\n"
                   "print(sandbox.run('setsid sleep 30 & sleep 30', shell=True, timeout=2)[0])")
         repo = str(Path(__file__).resolve().parents[1])
         out = subprocess.run(["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "--",
