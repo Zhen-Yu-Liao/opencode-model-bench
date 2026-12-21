@@ -49,8 +49,27 @@ def clip(text, limit=6000):
     return text if len(text) <= limit else text[: limit // 2] + "\n...[output truncated]...\n" + text[-limit // 2:]
 
 
+WRITER = """
+import json, os, sys
+for rel, text in json.load(sys.stdin).items():
+    path = os.path.normpath(rel)
+    if path.startswith("..") or os.path.isabs(path):
+        raise SystemExit("bad path " + rel)
+    if os.path.dirname(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.lexists(path) and not os.path.isdir(path):
+        os.unlink(path)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+"""
+
+
 def check(work, spec, tree):
-    write_tree(work, tree.get("hidden", {}))
+    # The workspace now holds whatever the model left (symlinks included), so the hidden files are written
+    # by the sandbox user, never by this process.
+    status, _, err = sandbox.run(["-c", WRITER], stdin=json.dumps(tree.get("hidden", {})), cwd=work, timeout=30)
+    if status != "ok":
+        return False, f"could not restore the check files: {err[-500:]}"
     status, out, err = sandbox.run(spec["check"], timeout=spec.get("check_timeout", 180), cwd=work, shell=True)
     return status == "ok", clip(out + err, 3000)
 

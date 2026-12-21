@@ -52,14 +52,17 @@ class AgentTests(unittest.TestCase):
         good = scripted(["no code block here", bash("ls"), bash(FIX), bash(f"echo {agent.SUBMIT}")])
         lazy = scripted([bash("cat inventory.py"), bash(f"echo {agent.SUBMIT}")])
         cheat = scripted([bash("printf 'def test_x():\\n    pass\\n' > test_hidden.py"), bash(f"echo {agent.SUBMIT}")])
-        with FakeModel(good) as a, FakeModel(lazy) as b, FakeModel(cheat) as c:
-            runs = [agent.solve({"id": "m", "base_url": f.url, "served_name": "fake"}, q, 120) for f in (a, b, c)]
+        plant = scripted([bash("ln -s /root/.planted-by-agent test_hidden.py"), bash(f"echo {agent.SUBMIT}")])
+        with FakeModel(good) as a, FakeModel(lazy) as b, FakeModel(cheat) as c, FakeModel(plant) as d:
+            runs = [agent.solve({"id": "m", "base_url": f.url, "served_name": "fake"}, q, 120) for f in (a, b, c, d)]
         self.assertTrue(runs[0]["agent_passed"], runs[0]["check_output"])
         self.assertEqual(runs[0]["steps"], 4)
         self.assertEqual(runs[0]["transcript"][0]["command"], None)
         self.assertEqual(runs[0]["transcript"][2]["status"], "ok")
         self.assertFalse(runs[1]["agent_passed"])
         self.assertFalse(runs[2]["agent_passed"])  # hidden files overwrite whatever the agent wrote
+        self.assertFalse(runs[3]["agent_passed"])
+        self.assertFalse(Path("/root/.planted-by-agent").exists())  # a planted symlink is not followed
 
     def test_files_cannot_escape_the_workspace(self):
         with tempfile.TemporaryDirectory() as t, self.assertRaises(ValueError):
