@@ -60,12 +60,16 @@ def questions(cfg):
         folder = root_of(cfg) / spec["pack"] if "pack" in spec else data.ROOT / spec["repo"]
         meta, rows = load_pack(folder)
         for q in select(rows, spec):
-            uid = f"{meta['name']}/{meta['version']}/{q['id']}"
-            if "__" in uid or uid.count("/") != 2:  # attempt files join the parts with "__"
-                raise ValueError(f"{uid}: pack names, versions and ids may not contain '/' or '__'")
+            uid = f"{data.ident(meta['name'])}/{data.ident(str(meta['version']))}/{q['id']}"
+            if "__" in uid:  # attempt files join the parts with "__"
+                raise ValueError(f"{uid}: pack names, versions and ids may not contain '__'")
+            if uid in out:  # a second suite entry would silently replace the first one's settings
+                raise ValueError(f"{uid} is selected by two suite entries; list each question once")
+            repeats = spec.get("repeats", q.get("repeats", 1))
+            if not isinstance(repeats, int) or isinstance(repeats, bool) or repeats < 1:
+                raise ValueError(f"{uid}: repeats must be a whole number of at least 1, not {repeats!r}")
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
-                        "repeats": spec.get("repeats", q.get("repeats", 1)),
-                        "prompt_sha256": data.digest(q["prompt"])}
+                        "repeats": repeats, "prompt_sha256": data.digest(q["prompt"])}
     if not out:
         raise ValueError("The config selects no questions")
     return out
@@ -76,14 +80,25 @@ def write_pack(folder, name, version, rows, **meta):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     raw = "".join(data.canonical(r) + "\n" for r in rows).encode()
-    (folder / "questions.jsonl").write_bytes(raw)
-    data.save(folder / "pack.json", {"name": name, "version": version, "count": len(rows),
-                                     "questions_sha256": hashlib.sha256(raw).hexdigest(), **meta})
+    staged = folder / ".questions.jsonl.new", folder / ".pack.json.new"
+    staged[0].write_bytes(raw)  # both files are complete before either replaces the old pack
+    data.save(staged[1], {"name": name, "version": version, "count": len(rows),
+                          "questions_sha256": hashlib.sha256(raw).hexdigest(), **meta})
+    os.replace(staged[0], folder / "questions.jsonl")
+    os.replace(staged[1], folder / "pack.json")
     return folder
 
 
 def attempt_name(uid, repeat):
     return uid.replace("/", "__") + f"__r{repeat}.json"
+
+
+def sample_of(cfg, qs):
+    """The speed sample a config asks for (default 20 questions)."""
+    n = cfg.get("speed_sample", 20)
+    if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+        raise ValueError(f"speed_sample must be a whole number of at least 0, not {n!r}")
+    return speed_sample(qs, n, cfg.get("seed", 42))
 
 
 def speed_sample(qs, n, seed=42):
