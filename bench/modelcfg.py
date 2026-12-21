@@ -4,7 +4,7 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from . import data, direct, hardware
@@ -22,20 +22,37 @@ ALLOWED = set(ANSWER_KEYS) | {"served_name", "base_url", "base_url_env", "api_ke
                               "concurrency", "gpu_label", "notes", "id"}
 
 
-def generation_defaults(repo, revision=None):
-    """Recommended sampling from the model's own generation_config.json, if published."""
-    url = f"https://huggingface.co/{repo}/resolve/{revision or 'main'}/generation_config.json"
+def hub(path):
     token = os.environ.get("HF_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    req = Request(f"https://huggingface.co/{path}", headers=headers)
+    with urlopen(req, timeout=10) as response:
+        return json.load(response)
+
+
+def generation_defaults(repo, revision=None):
+    """Recommended sampling from the model's own generation_config.json; {} if it has none, None if unreachable."""
     try:
-        req = Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
-        with urlopen(req, timeout=10) as response:
-            cfg = json.load(response)
+        cfg = hub(f"{repo}/resolve/{revision or 'main'}/generation_config.json")
+    except HTTPError as exc:
+        return {} if exc.code == 404 else None
     except (URLError, OSError, ValueError):
-        return {}
+        return None
     return {k: cfg[k] for k in SAMPLING if isinstance(cfg.get(k), (int, float))}
 
 
-def load(model_id, path, fetch=generation_defaults):
+def pin_revision(repo, revision=None):
+    """The commit a branch name (default main) points to now, so moving weights open a new version."""
+    if revision and re.fullmatch("[0-9a-f]{40}", revision):
+        return revision
+    try:
+        return hub(f"api/models/{repo}/revision/{revision or 'main'}")["sha"]
+    except (URLError, OSError, ValueError, KeyError) as exc:
+        raise ValueError(f"{repo}: could not look up its current commit ({exc}); set revision in the model JSON "
+                         "to a commit hash, or retry when the Hub is reachable") from None
+
+
+def load(model_id, path, fetch=generation_defaults, pin=pin_revision):
     m = data.load(path)
     unknown = m.keys() - ALLOWED
     if unknown:
@@ -50,7 +67,15 @@ def load(model_id, path, fetch=generation_defaults):
         raise ValueError(f"{model_id}: an endpoint model needs base_url or base_url_env")
     m.setdefault("served_name", (m.get("hf_repo") or model_id).rsplit("/", 1)[-1])
     own = m.get("sampling", {})
+    if m["engine"] == "vllm" and not os.path.isdir(m["hf_repo"]):  # a local folder has no branch to move
+        m["revision"] = pin(m["hf_repo"], m.get("revision"))
     defaults = fetch(m["hf_repo"], m.get("revision")) if m.get("hf_repo") else {}
+    if defaults is None:  # unreachable: say so rather than silently answer with other sampling
+        if not own:
+            raise ValueError(f"{model_id}: could not read {m['hf_repo']}'s generation_config.json; retry, or "
+                             "write the sampling settings into the model JSON")
+        print(f"{model_id}: generation_config.json unreachable; using only the model JSON's sampling", flush=True)
+        defaults = {}
     m["sampling"] = {**defaults, **own}
     m["sampling_source"] = {k: "model_json" if k in own else "generation_config" for k in m["sampling"]}
     for key in m["sampling"]:
