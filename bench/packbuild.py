@@ -66,7 +66,7 @@ def build(name, out, take=None, seed=42, rows=None):
             made, files = made
             assets.update(files)
         questions.append(made)
-    picked = packs.select(questions, {"take": take or default_take, "seed": seed})
+    picked = packs.select(questions, {"take": default_take if take is None else take, "seed": seed})
     keep = {q["grader"]["tests"] for q in picked if "tests" in q["grader"]}
     folder = Path(out) / name / "v1"
     packs.write_pack(folder, name, "v1", picked, {k: v for k, v in assets.items() if k in keep},
