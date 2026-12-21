@@ -46,6 +46,20 @@ class SandboxTests(unittest.TestCase):
             Path(private, "secret").write_text("x")
             self.assertEqual(sandbox.probe((private,)), [])
 
+    def test_traversable_folder_counts_as_reachable(self):
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as private:
+            Path(private).chmod(0o711)
+            self.assertEqual(sandbox.probe((private,)), [private])
+
+    def test_output_and_scratch_space_are_bounded(self):
+        with sandbox.workdir() as w:
+            Path(w, "loud.py").write_text("import sys\nsys.stdout.write('x' * 40_000_000)")
+            Path(w, "tmp.py").write_text("open('/tmp/bench-escape-check', 'w').write('x')")
+            status, out, _ = sandbox.run(["loud.py"], cwd=w)
+            self.assertLessEqual(len(out), sandbox.OUTPUT_BYTES)
+            self.assertEqual(sandbox.run(["tmp.py"], cwd=w)[0], "ok")
+        self.assertFalse(Path("/tmp/bench-escape-check").exists())
+
     def test_timeout_and_errors(self):
         with sandbox.workdir() as w:
             Path(w, "loop.py").write_text("while True: pass")
