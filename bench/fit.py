@@ -61,13 +61,30 @@ def flag(m, name):
     return None
 
 
+def visible(gpus, env=None):
+    """The GPUs vLLM will see, in its order, when CUDA_VISIBLE_DEVICES selects or reorders them."""
+    env = os.environ.get("CUDA_VISIBLE_DEVICES") if env is None else env
+    if env is None:
+        return gpus
+    tokens = [t.strip() for t in env.split(",") if t.strip()]
+    if not all(t.lstrip("-").isdigit() for t in tokens):  # UUID or MIG names: keep the full list
+        return gpus
+    by_index = {str(g["index"]): g for g in gpus}
+    out = []
+    for t in tokens:
+        if t not in by_index:  # CUDA stops at the first invalid entry
+            break
+        out.append(by_index[t])
+    return out
+
+
 def round_up(tokens, step=4096):
     return -(-tokens // step) * step
 
 
 def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     """Return a dict: fits, context, concurrency, and the numbers behind them (sizes in GiB)."""
-    gpus = hardware.inventory() if gpus is None else gpus
+    gpus = visible(hardware.inventory()) if gpus is None else gpus
     if not gpus:
         return {"fits": False, "reason": "沒有偵測到 GPU（nvidia-smi 不存在或沒有回應）"}
     tp = int(flag(m, "--tensor-parallel-size") or 1)
@@ -85,7 +102,7 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     kv_bytes = 1 if (flag(m, "--kv-cache-dtype") or "auto").startswith("fp8") else run_bytes
     per_token = kv_per_token(cfg, kv_bytes)
     util = float(flag(m, "--gpu-memory-utilization") or 0.9)
-    total = sum(float(g["capacity_mib"]) for g in gpus[:tp]) * (1 << 20)
+    total = min(float(g["capacity_mib"]) for g in gpus[:tp]) * tp * (1 << 20)  # each rank holds an equal shard
     budget = total * util - weight_bytes - OVERHEAD_GIB * GIB * tp
     kv_tokens = int(budget // per_token) if budget > 0 else 0
     longest_prompt += len((m.get("system_prompt") or "").encode("utf-8")) // 3
