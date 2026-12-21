@@ -41,7 +41,10 @@ class Cap:
         return self
 
     def v1(self, name):
-        self.dir = ROOT / "memory" / own("memory").lstrip("/") / name
+        path = own("memory")
+        if path is None:
+            raise ValueError("no cgroup v1 memory hierarchy")
+        self.dir = ROOT / "memory" / path.lstrip("/") / name
         self.dir.mkdir()
         (self.dir / "memory.limit_in_bytes").write_text(str(self.mb << 20))
         swap = self.dir / "memory.memsw.limit_in_bytes"  # RAM plus swap, where swap accounting is on
@@ -50,7 +53,10 @@ class Cap:
         self.kind = "cgroup v1"
 
     def v2(self, name):
-        parent = ROOT / own("").lstrip("/")
+        path = own("")
+        if path is None:
+            raise ValueError("no cgroup v2 hierarchy")
+        parent = ROOT / path.lstrip("/")
         if "memory" not in (parent / "cgroup.subtree_control").read_text().split():
             raise ValueError("memory controller not delegated here")
         self.dir = parent / name

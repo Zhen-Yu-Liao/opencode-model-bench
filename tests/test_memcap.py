@@ -17,6 +17,8 @@ class MemcapTests(unittest.TestCase):
             cap.join()  # harmless without a cgroup
         with memcap.Cap(None) as cap:
             self.assertFalse(cap.active)
+        with unittest.mock.patch.object(memcap, "own", return_value=None), memcap.Cap(64) as cap:
+            self.assertFalse(cap.active)  # this process is in no cgroup the tool can name
 
     @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_total_is_capped_across_processes(self):
