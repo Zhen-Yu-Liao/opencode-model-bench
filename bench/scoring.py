@@ -55,7 +55,7 @@ def judge(q, a, code=None):
     return grade.score(q["grader"], a["answer"])
 
 
-def collect(store, qs):
+def collect(store, qs, sample=None):
     rows, code = [], CodeGrader(store)
     for folder in sorted(Path(store, "results").glob("*_v*")):
         if not (folder / "model.json").exists():
@@ -66,6 +66,8 @@ def collect(store, qs):
                 q = qs.get(a["uid"])
                 if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
                     continue
+                if phase == "speed" and sample is not None and a["uid"] not in sample:
+                    continue  # timed before questions were added: no longer in the shared sample
                 rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
     return rows
 
@@ -104,8 +106,8 @@ def summarize(rows):
     return {"summary": summary, "speed": timing}
 
 
-def report(store, qs, out):
-    rows = collect(store, qs)
+def report(store, qs, out, sample=None):
+    rows = collect(store, qs, sample)
     result = summarize(rows)
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
