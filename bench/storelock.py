@@ -37,10 +37,7 @@ def claimed(owner, store):
             fd = os.open(owner, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
             break
         except FileExistsError:
-            host, _, pid = owner.read_text(encoding="utf-8").partition(" ")
-            if host != socket.gethostname() or alive(pid):
-                raise ValueError(BUSY.format(store=store, how=f"or delete {owner} if no run is active")) from None
-            owner.unlink(missing_ok=True)
+            take_over(owner, store)
     else:
         raise ValueError(BUSY.format(store=store, how=f"or delete {owner}"))
     os.write(fd, me.encode())
@@ -49,6 +46,27 @@ def claimed(owner, store):
         yield
     finally:
         owner.unlink(missing_ok=True)
+
+
+def take_over(owner, store):
+    """Remove a dead owner's file. Only one run may try at a time (an exclusive marker file), and it checks
+    the owner again while holding the marker, so it never removes a file a live run has just written."""
+    busy = ValueError(BUSY.format(store=store, how=f"or delete {owner} if no run is active"))
+    marker = owner.with_suffix(".takeover")
+    try:
+        os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+    except FileExistsError:
+        raise busy from None
+    try:
+        try:
+            host, _, pid = owner.read_text(encoding="utf-8").partition(" ")
+        except FileNotFoundError:
+            return  # released meanwhile: try again
+        if host != socket.gethostname() or alive(pid):
+            raise busy
+        owner.unlink(missing_ok=True)
+    finally:
+        marker.unlink(missing_ok=True)
 
 
 def alive(pid):

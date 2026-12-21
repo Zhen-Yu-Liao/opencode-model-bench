@@ -2,6 +2,7 @@
 import hashlib
 import os
 import random
+import shutil
 from pathlib import Path
 
 from . import data
@@ -84,8 +85,17 @@ def write_pack(folder, name, version, rows, **meta):
     staged[0].write_bytes(raw)  # both files are complete before either replaces the old pack
     data.save(staged[1], {"name": name, "version": version, "count": len(rows),
                           "questions_sha256": hashlib.sha256(raw).hexdigest(), **meta})
-    os.replace(staged[0], folder / "questions.jsonl")
-    os.replace(staged[1], folder / "pack.json")
+    old, backup = folder / "questions.jsonl", folder / ".questions.jsonl.old"
+    if old.exists():
+        shutil.copy2(old, backup)  # kept until the new pack.json is in place
+    os.replace(staged[0], old)
+    try:
+        os.replace(staged[1], folder / "pack.json")
+    except OSError:
+        if backup.exists():
+            os.replace(backup, old)  # the old questions match the old pack.json again
+        raise
+    backup.unlink(missing_ok=True)
     return folder
 
 
