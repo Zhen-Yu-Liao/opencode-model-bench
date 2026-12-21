@@ -47,7 +47,10 @@ def payload(store, rows, summary, baseline=None):
     points = [{"folder": s["folder"], "acc": accs[s["folder"]], "tok_s": s["tok_s"]} for s in sp
               if s["tok_s"] is not None and accs[s["folder"]] is not None]
     named = [f for f in folders if names[f]["model"] == baseline]
-    base = baseline if baseline in folders else (named[-1] if named else (folders[0] if folders else None))
+    base = baseline if baseline in folders else (named[-1] if named else None if baseline else
+                                                 (folders[0] if folders else None))
+    if baseline and base is None:  # never compare against a stand-in the reader did not choose
+        print(f"Baseline {baseline} has no results here; the dashboard shows no paired differences", flush=True)
     status = defaultdict(lambda: defaultdict(int))
     for r in rows:
         if r["phase"] == "attempts":
@@ -59,7 +62,7 @@ def payload(store, rows, summary, baseline=None):
                        for f in folders],
             "table": summary["summary"], "overall": over, "speed": sp, "pareto": st.pareto(points),
             "heat": heat(rows, folders), "paired": st.paired(scores, folders, base) if base else [],
-            "ecdf": ecdf, "status": {f: dict(v) for f, v in status.items()}, "matrix": st.matrix(scores, folders)}
+            "ecdf": ecdf, "status": {f: dict(v) for f, v in status.items()}, "matrix": st.matrix(scores, folders, {r["uid"] for r in rows if r["phase"] == "attempts"})}
 
 
 def render(info):
@@ -70,8 +73,5 @@ def render(info):
     return html.replace("/*DATA*/", blob, 1)
 
 
-def write(out, store, rows, summary, baseline=None):
-    path = out / "dashboard.html"
-    path.write_text(render(payload(store, rows, summary, baseline)), encoding="utf-8")
-    print(path)
-    return path
+def page(store, rows, summary, baseline=None):
+    return render(payload(store, rows, summary, baseline))

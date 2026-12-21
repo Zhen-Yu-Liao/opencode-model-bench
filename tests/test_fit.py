@@ -23,13 +23,21 @@ class FitTests(unittest.TestCase):
         self.assertEqual(fit.kv_per_token(QWEN8B), 2 * 36 * 8 * 128 * 2)
         self.assertEqual(fit.kv_per_token({"text_config": QWEN8B}, kv_bytes=1), 36 * 8 * 128 * 2)
 
+    def test_kv_heads_replicate_and_busy_gpus_are_refused(self):
+        few = {**QWEN8B, "num_key_value_heads": 2}
+        self.assertEqual(fit.kv_per_token(few, tp=4), 2 * 36 * 4 * 128 * 2)  # one head per rank, four ranks
+        busy = [{**A100[0], "used_mib": 30000}]
+        p = fit.plan({"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 1024}, 100, 8, busy, facts(16.4))
+        self.assertFalse(p["fits"])
+        self.assertIn("占用", p["reason"])
+
     def test_context_concurrency_and_refusal(self):
         m = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384}
         big = fit.plan(m, 3000, 64, A100, facts(16.4))
         self.assertTrue(big["fits"])
         self.assertEqual(big["context"], 20480)
-        self.assertLessEqual(big["concurrency"], 64)
-        self.assertGreater(big["concurrency"], 8)
+        self.assertEqual(big["concurrency"], 2 * big["kv_tokens"] // big["context"])  # the cache, not the 64 asked
+        self.assertLess(big["concurrency"], 64)
         small = fit.plan(m, 3000, 16, T4, facts(16.4))
         self.assertFalse(small["fits"])
         self.assertIn("KV cache", small["reason"])
@@ -79,7 +87,7 @@ class FitTests(unittest.TestCase):
 
     def test_run_skips_a_model_that_cannot_be_checked(self):
         with tempfile.TemporaryDirectory() as t:
-            data.save(Path(t, "m.json"), {"hf_repo": "org/none", "max_tokens": 64})
+            data.save(Path(t, "m.json"), {"hf_repo": "org/none", "max_tokens": 64, "revision": "0" * 40, "sampling": {"temperature": 0}})
             data.save(Path(t, "eval.json"), {"suites": [{"repo": "suites/packs/smoke/v1"}],
                                              "models": {"m": "m.json"}, "speed_sample": 0})
             original = fit.plan

@@ -44,9 +44,12 @@ NEEDS = unittest.skipUnless(SANDBOX, "sandbox unavailable here (needs root, or u
 @NEEDS
 class SandboxTests(unittest.TestCase):
     def test_probe_blocks_private_folder_and_network(self):
-        with tempfile.TemporaryDirectory() as private:
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as private:
+            Path(private).chmod(0o755)  # readable to anyone: only the mask can hide it
             Path(private, "secret").write_text("x")
-            self.assertEqual(sandbox.probe((private,)), [])
+            look = (f"import os, socket\nprint([n for _, n in socket.if_nameindex()])\ntry:\n    print(os.listdir({private!r}))\n"
+                    "except PermissionError:\n    print('hidden')")  # a firewall cannot fake a lone loopback device
+            self.assertEqual(sandbox.run(["-c", look], hide=(private,))[1].split(), ["['lo']", "hidden"])
 
     def test_traversable_folder_counts_as_reachable(self):
         with tempfile.TemporaryDirectory(dir="/var/tmp") as private:

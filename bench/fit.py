@@ -42,13 +42,15 @@ def weight_files(files):
     return [s for _, s in picked]
 
 
-def kv_per_token(cfg, kv_bytes=2):
+def kv_per_token(cfg, kv_bytes=2, tp=1):
+    """KV bytes per token over all tensor-parallel ranks; each rank keeps at least one KV head, so with more
+    ranks than KV heads vLLM replicates them."""
     text = cfg.get("text_config") or cfg
     layers = text["num_hidden_layers"]
     heads = text.get("num_attention_heads")
     kv_heads = text.get("num_key_value_heads") or heads
     head_dim = text.get("head_dim") or text["hidden_size"] // heads
-    return 2 * layers * kv_heads * head_dim * kv_bytes
+    return 2 * layers * max(1, kv_heads // tp) * tp * head_dim * kv_bytes
 
 
 def flag(m, name):
@@ -85,7 +87,9 @@ def round_up(tokens, step=4096):
 
 def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     """Return a dict: fits, context, concurrency, and the numbers behind them (sizes in GiB)."""
-    gpus = visible(hardware.inventory()) if gpus is None else gpus
+    if gpus is None:  # memory in use now is read separately: it must not enter any recorded identity
+        used = {row[0]: row[1] for row in hardware.command("index,memory.used") if len(row) == 2}
+        gpus = [{**g, "used_mib": used.get(str(g["index"]))} for g in visible(hardware.inventory())]
     if not gpus:
         hint = "CUDA_VISIBLE_DEVICES 沒有選到可辨認的 GPU" if os.environ.get("CUDA_VISIBLE_DEVICES") is not None \
             else "nvidia-smi 不存在或沒有回應"
@@ -104,8 +108,12 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
         quant = flag(m, "--quantization") or m.get("quantization")  # vllm_args wins, as on the server
         weight_bytes = weight_bytes * (1 if quant == "fp8" else run_bytes) // stored
     kv_bytes = 1 if (flag(m, "--kv-cache-dtype") or "auto").startswith("fp8") else run_bytes
-    per_token = kv_per_token(cfg, kv_bytes)
+    per_token = kv_per_token(cfg, kv_bytes, tp)
     util = float(flag(m, "--gpu-memory-utilization") or 0.9)
+    busy = [g for g in gpus[:tp] if float(g.get("used_mib") or 0) > float(g["capacity_mib"]) * (1 - util) + 512]
+    if busy:  # vLLM also refuses to start when the share it asks for is not free
+        return {"fits": False, "reason": f"GPU {busy[0]['index']} 已有 {float(busy[0]['used_mib']) / 1024:.1f} GiB 被其他程式"
+                                         f"占用，放不下 --gpu-memory-utilization {util}；請先釋放（例如重啟執行階段）"}
     total = min(float(g["capacity_mib"]) for g in gpus[:tp]) * tp * (1 << 20)  # each rank holds an equal shard
     budget = total * util - weight_bytes - OVERHEAD_GIB * GIB * tp
     kv_tokens = int(budget // per_token) if budget > 0 else 0
@@ -122,7 +130,8 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     if kv_tokens < context:
         return {**out, "fits": False, "reason": f"KV cache 只放得下約 {kv_tokens} tokens，少於一個 {context} tokens 的請求；"
                                                 "請換大一點的 GPU、用量化模型、設 --kv-cache-dtype fp8 或調小 context"}
-    # Most answers stop well before max_tokens, so allow about twice the worst case before vLLM preempts.
+    # A heuristic, not a hard bound: most answers stop well before max_tokens, so allow about twice the number of
+    # full-length requests the cache holds; if they all run long, vLLM queues or preempts the extra ones.
     return {**out, "fits": True, "concurrency": max(1, min(concurrency, 2 * kv_tokens // context))}
 
 
