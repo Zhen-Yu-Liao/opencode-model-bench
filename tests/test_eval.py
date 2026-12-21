@@ -129,6 +129,8 @@ class EvalTests(unittest.TestCase):
         with FakeModel({"q": "<think>literal</think>"}) as fake:  # the server parsed reasoning already
             r = direct.chat({"id": "m", "base_url": fake.url, "served_name": "fake"}, "q", 10)
         self.assertEqual((r["answer"], r["reasoning"]), ("<think>literal</think>", "thinking..."))
+        self.assertEqual(direct.split_thinking("plan steps</think>Answer: 4"), ("Answer: 4", "plan steps"))
+        self.assertEqual(direct.classify(408), "infra_error")
         m = {"engine": "endpoint", "served_name": "x", "base_url_env": "BENCH_TEST_URL", "id": "m"}
         with unittest.mock.patch.dict("os.environ", {"BENCH_TEST_URL": "https://a.example/v1"}):
             first = modelcfg.answer_settings(m)
