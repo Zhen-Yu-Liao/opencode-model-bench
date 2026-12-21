@@ -46,7 +46,7 @@ class AgentTests(unittest.TestCase):
             self.assertEqual((folder / "questions.jsonl").read_text(),
                              (data.ROOT / "suites/packs/agentic-core/v1/questions.jsonl").read_text())
 
-    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
+    @unittest.skipUnless(os.geteuid() == 0 and sandbox.probe() == [], "agent tasks need root and the sandbox")
     def test_episode_solves_and_fails(self):
         qs = packs.questions({"suites": [{"repo": "suites/packs/agentic-core/v1", "categories": ["debugging"]}]})
         q = next(iter(qs.values()))
@@ -102,7 +102,7 @@ class AgentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, self.assertRaises(ValueError):
             agent.write_tree(t, {"../outside.txt": "x"})
 
-    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
+    @unittest.skipUnless(os.geteuid() == 0 and sandbox.probe() == [], "agent tasks need root and the sandbox")
     def test_agent_run_end_to_end_with_dashboard(self):
         steps = scripted([bash("echo '{}' > report.json"), bash(f"echo {agent.SUBMIT}")])
         with tempfile.TemporaryDirectory() as t, FakeModel(steps) as fake:
