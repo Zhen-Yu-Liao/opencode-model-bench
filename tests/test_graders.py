@@ -1,6 +1,6 @@
 import unittest
 
-from bench import grade, ifeval_rules, packrows
+from bench import grade, ifeval_rules, packrows, scoring
 
 YES = {
     "keywords:existence": ({"keywords": ["apple", "pear"]}, "An apple and a pear.", "Only an apple."),
@@ -64,6 +64,9 @@ class GraderTests(unittest.TestCase):
         for bad in ["Answer: 1,2", "Answer: 3:14"]:  # punctuation inside a number is not noise
             self.assertFalse(grade.score({"kind": "exact_norm", "value": "1.2" if "1" in bad else "3.14"}, bad))
         self.assertTrue(grade.score({"kind": "exact_norm", "value": "3.14"}, "Answer: 3.14."))
+        blocked = type("Blocked", (), {"unavailable": lambda self: True})()
+        code_q = {"grader": {"kind": "code"}}
+        self.assertIsNone(scoring.judge(code_q, {"status": "truncated", "answer": ""}, blocked))
         self.assertFalse(grade.score({"kind": "math", "value": "1"}, "\\boxed{1e400}"))
         self.assertIn(ifeval_rules.is_json("[" * 100_000 + "]" * 100_000), (True, False))  # never raises
 
