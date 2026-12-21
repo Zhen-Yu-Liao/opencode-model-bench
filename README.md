@@ -59,6 +59,27 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 - 同一個 store 一次只能有一個 `run` 或 `report`（`results/.writer.lock`），第二個會直接停下並說明。
 - `plan` 只印出每個模型會接續、開始或開新版本，以及哪些欄位變了，不寫任何檔案。
 
+### 難題題包（題目放 Drive，不進 GitHub）
+
+```bash
+export HF_TOKEN=...   # GPQA 與 HLE 是 gated，帳號要先在 Hugging Face 頁面同意條款
+python -m bench.packbuild all --out /content/drive/MyDrive/LLMBench/suites
+python -m bench.eval run --config configs/eval.hard.json --store /content/drive/MyDrive/LLMBench/store
+```
+
+| 題包 | 來源（固定 revision） | 題數 | 評分 |
+|---|---|---|---|
+| `gpqa-diamond` | Idavidrein/gpqa | 198 | 選項字母，選項順序以 seed 固定打亂 |
+| `aime-2025` | math-ai/aime25 | 30（設定檔 ×4 次） | 0–999 整數 |
+| `livecodebench-v6` | livecodebench/code_generation_lite test6 | 100（medium/hard） | 在沙盒跑公開＋私有測試 |
+| `hle-text` | cais/hle，只取純文字題 | 150 | 選擇題比字母，其餘正規化後比對 |
+| `ifeval` | google/IFEval | 全部可判定題 | 本 repo 重寫的 24 條規則 |
+| `mmlu-pro` | TIGER-Lab/MMLU-Pro | 140（依科目分層） | 選項字母 A–J |
+
+- 程式題只在 `bench/sandbox.py` 執行：無網路、獨立 PID namespace（逾時整組殺掉）、Drive 與家目錄被空的 tmpfs 蓋住、CPU／記憶體／檔案大小受限。root 時子程序改用 uid nobody；非 root 時在無特權 user namespace 裡清空所有 capability（同一個 uid，但碰不到被蓋住的資料夾）。評分前先探測，子程序若還讀得到 Drive 或連得上網路，程式題就不計分並印出原因。判定結果快取在 `<store>/cache/code/`。
+- 原計畫的 IFBench 需要額外套件（`nvidia-ifbench`），尚未加入；目前用 IFEval，`language:response_language` 因需語言偵測而跳過。
+- `--take` 可改題數，`--seed` 改抽題與選項順序；改了會成為新的題包內容，舊作答因題目雜湊不同不會被混用。
+
 ## 60 秒：本機或 Colab CPU
 
 ```bash

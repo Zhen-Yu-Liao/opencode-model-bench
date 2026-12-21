@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import data, grade
+from . import data, grade, lcb, sandbox
 
 WRONG = {"truncated", "timeout", "request_error"}  # the model's fault: scored as incorrect
 COLUMNS = ["model", "model_version", "gpu", "folder", "uid", "benchmark", "category", "repeat", "status",
@@ -22,14 +22,41 @@ def wilson(k, n, z=1.96):
     return [max(0.0, centre - half), min(1.0, centre + half)]
 
 
-def judge(q, a):
-    if a["status"] == "ok":
-        return grade.score(q["grader"], a["answer"])
-    return False if a["status"] in WRONG else None
+class CodeGrader:
+    """Runs code tests once per (answer, tests) pair and caches the verdict in the store."""
+
+    def __init__(self, store):
+        self.cache, self.blocked = Path(store) / "cache" / "code", None
+
+    def unavailable(self):
+        if self.blocked is None:
+            reach = sandbox.probe()
+            self.blocked = ", ".join(reach)
+            if reach:
+                print(f"Code questions left unscored: the sandbox can still reach {self.blocked}", flush=True)
+        return bool(self.blocked)
+
+    def __call__(self, spec, answer):
+        if self.unavailable():
+            return None
+        path = self.cache / (data.digest([answer, spec["tests_sha256"], spec.get("func_name"), lcb.VERSION]) + ".json")
+        if not path.exists():
+            data.save(path, lcb.grade(spec, answer))
+        return data.load(path)["passed"]
+
+
+def judge(q, a, code=None):
+    if q["grader"]["kind"] == "code" and (code is None or code.unavailable()):
+        return None  # without the sandbox no code answer is scored, not even a truncated one
+    if a["status"] != "ok":
+        return False if a["status"] in WRONG else None
+    if q["grader"]["kind"] == "code":
+        return code(q["grader"], a["answer"])
+    return grade.score(q["grader"], a["answer"])
 
 
 def collect(store, qs, sample=None):
-    rows = []
+    rows, code = [], CodeGrader(store)
     for folder in sorted(Path(store, "results").glob("*_v*")):
         if not (folder / "model.json").exists():
             continue
@@ -41,7 +68,7 @@ def collect(store, qs, sample=None):
                     continue
                 if phase == "speed" and sample is not None and a["uid"] not in sample:
                     continue  # timed before questions were added: no longer in the shared sample
-                rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a)})
+                rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
     return rows
 
 

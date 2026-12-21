@@ -2,7 +2,7 @@ import json
 import math
 import re
 
-from . import legacy_logic
+from . import answers, ifeval_rules, legacy_logic
 
 
 def compare(actual, expected):
@@ -40,21 +40,20 @@ def score(spec, response):
         return re.fullmatch(spec["value"], value) is not None
     if kind == "ifeval":
         return all(ifeval(name, opts, value) for name, opts in spec["checks"])
+    if kind == "choice":
+        return answers.choice(value, spec["letters"]) == spec["value"]
+    if kind == "math":
+        return answers.same_math(answers.final(value), spec["value"])
+    if kind == "int":
+        return answers.integer(value) == int(spec["value"])
+    if kind == "exact_norm":
+        got = answers.final(value)
+        return answers.normalize_text(got) == answers.normalize_text(spec["value"]) or answers.same_math(
+            got, spec["value"])
     raise ValueError("Unknown grader")
 
 
-def relation(op, n, target):
-    return {"less than": n < target, "at least": n >= target}[op]
-
-
 def ifeval(name, opts, value):
-    if name == "punctuation:no_comma":
-        return "," not in value
-    if name == "startend:quotation":
-        return len(value) > 1 and value.startswith('"') and value.endswith('"')
-    if name == "keywords:forbidden_words":
-        return all(not re.search(r"\b" + re.escape(word) + r"\b", value, re.I)
-                   for word in opts["forbidden_words"])
-    if name == "length_constraints:number_words":
-        return relation(opts["relation"], len(re.findall(r"\w+", value)), opts["num_words"])
-    raise ValueError(f"Unsupported IFEval instruction: {name}")
+    if name not in ifeval_rules.RULES:
+        raise ValueError(f"Unsupported IFEval instruction: {name}")
+    return ifeval_rules.check(name, opts, value)

@@ -29,6 +29,9 @@ def load_pack(folder):
             raise ValueError(f"{folder}: question {q['id']} has no prompt")
         if q["grader"]["kind"] not in GRADERS:
             raise ValueError(f"{folder}: question {q['id']} uses unknown grader {q['grader']['kind']}")
+    for rel, sha in meta.get("assets", {}).items():
+        if hashlib.sha256((folder / rel).read_bytes()).hexdigest() != sha:
+            raise ValueError(f"{folder}: asset {rel} does not match pack.json")
     if len({q["id"] for q in rows}) != len(rows) or len(rows) != meta["count"]:
         raise ValueError(f"{folder}: duplicate IDs or a count that differs from pack.json")
     return meta, rows
@@ -69,6 +72,8 @@ def questions(cfg):
             repeats = spec.get("repeats", q.get("repeats", 1))
             if not isinstance(repeats, int) or isinstance(repeats, bool) or repeats < 1:
                 raise ValueError(f"{uid}: repeats must be a whole number of at least 1, not {repeats!r}")
+            if "tests" in q["grader"]:
+                q = {**q, "grader": {**q["grader"], "tests_path": str(folder / q["grader"]["tests"])}}
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
                         "repeats": repeats, "prompt_sha256": data.digest(q["prompt"])}
     if not out:
@@ -76,10 +81,15 @@ def questions(cfg):
     return out
 
 
-def write_pack(folder, name, version, rows, **meta):
-    """Used by pack builders: write questions.jsonl and a pack.json that pins its hash."""
+def write_pack(folder, name, version, rows, assets=None, **meta):
+    """Used by pack builders: write questions.jsonl (and assets) with a pack.json pinning their hashes."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    for rel, blob in (assets or {}).items():
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_bytes(blob)
+    if assets:
+        meta["assets"] = {rel: hashlib.sha256(blob).hexdigest() for rel, blob in assets.items()}
     raw = "".join(data.canonical(r) + "\n" for r in rows).encode()
     staged = folder / ".questions.jsonl.new", folder / ".pack.json.new"
     staged[0].write_bytes(raw)  # both files are complete before either replaces the old pack
