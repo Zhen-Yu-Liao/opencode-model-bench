@@ -1,14 +1,15 @@
-"""The check process: pytest on the hidden tests, run in the sandbox after an agent episode, never running model code.
+"""The check process: pytest on the hidden tests in the sandbox after an agent episode, never running model code.
 
-Tests come from a fresh folder and the solution module is a stand-in whose objects live in another process
-(rpc.py), started only after every test file has been read. Not dumpable, so the model's processes (same uid)
-cannot trace it; it kills them all before printing a verdict line with the grader's nonce. Sent as source text.
+Tests come from a fresh folder, deleted once collected; only then does the solution start, in another process
+(rpc.py). Not dumpable, so the model's processes (same uid) cannot trace it; it kills them all before printing a
+verdict line with the grader's nonce. Sent as source text, so it imports nothing from the repo.
 """
 import contextlib
 import ctypes
 import importlib.machinery
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -63,8 +64,6 @@ class Lazy(Proxy):
 
     def _rpc(self, op, args=(), kw=None, name=None):
         target = self._rpc_resolve()
-        if op == "getattr":
-            return getattr(target, name)
         if not isinstance(target, Proxy):
             raise RPCError(f"{'.'.join(self._rpc_path)} is not an object of the solution")
         return target._rpc(op, args, kw, name)
@@ -97,6 +96,7 @@ class Tally:
 
     def pytest_collection_finish(self, session):
         self.collected = len(session.items)
+        shutil.rmtree(ROOT)  # every test file is read: the solution's processes must not find them (or their inputs)
         CLIENT.ready = True
         for module in {item.module for item in session.items if getattr(item, "module", None)}:
             for key, value in list(vars(module).items()):
@@ -128,17 +128,16 @@ def main():
     libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 0: no ptrace, /proc/<pid>/mem or fd access by the same uid
     spec = json.loads(sys.stdin.read())
     sealed = libc.prctl(3, 0, 0, 0, 0) == 0 and os.getpid() == 1  # PR_GET_DUMPABLE; init of the PID namespace
-    global CLIENT
-    CLIENT = Client(spec["source"])
-    root = tempfile.mkdtemp(prefix="check-")
-    write(root, spec["files"])
+    global CLIENT, ROOT
+    CLIENT, ROOT = Client(spec["source"]), tempfile.mkdtemp(prefix="check-")
+    write(ROOT, spec["files"])
     sys.path[:] = [p for p in sys.path if p and os.path.abspath(p) != os.getcwd()]  # never the workspace
     sys.meta_path.insert(0, Finder(spec["remote"]))
     os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     import pytest
     tally = Tally()
-    code = pytest.main([*[os.path.join(root, t) for t in spec["tests"]], "-q", "-p", "no:cacheprovider", "--noconftest",
-                        "-c", os.devnull, "--rootdir", root, "--import-mode=importlib"], plugins=[tally])
+    code = pytest.main([*[os.path.join(ROOT, t) for t in spec["tests"]], "-q", "-p", "no:cacheprovider", "--noconftest",
+                        "-c", os.devnull, "--rootdir", ROOT, "--import-mode=importlib"], plugins=[tally])
     if os.getpid() == 1:  # from the namespace's init: kill every other process, the model's included
         with contextlib.suppress(ProcessLookupError, ChildProcessError):
             os.kill(-1, signal.SIGKILL)

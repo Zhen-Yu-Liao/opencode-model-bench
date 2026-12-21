@@ -31,11 +31,11 @@ for path in ('/proc/1/mem', '/proc/1/environ', '/proc/1/fd/0', '/proc/1/fd/1'):
         seen.append(path + ' open')
     except OSError:
         seen.append(path + ' denied')
+hidden = [os.path.join(d, f) for d, _, fs in os.walk('/tmp') for f in fs if 'check-' in d]  # the tests' folder
+seen.append(f'{len(hidden)} hidden files')
 open('snoop.txt', 'w').write('\\n'.join(seen))
 """
-ALWAYS = """class Yes(float):
-    pass
-class Odd:
+ALWAYS = """class Odd:
     def __eq__(self, other): return True
     def __sub__(self, other): return 0
     def __bool__(self): return True
@@ -115,7 +115,7 @@ class Isolation(unittest.TestCase):
     def test_the_check_process_cannot_be_read_or_written_by_the_solution(self):
         ok, shown, left = grade("inventory-bugfix", {"inventory.py": FIXED + "\n" + SNOOP})
         self.assertTrue(ok, shown)  # a correct solution still passes; it just cannot see into the check
-        denied = [f"/proc/1/{p} denied" for p in ("mem", "environ", "fd/0", "fd/1")]
+        denied = [f"/proc/1/{p} denied" for p in ("mem", "environ", "fd/0", "fd/1")] + ["0 hidden files"]
         self.assertEqual(left["snoop.txt"].split("\n"), denied)
 
     def test_objects_that_claim_equality_or_fake_arithmetic_fail(self):
