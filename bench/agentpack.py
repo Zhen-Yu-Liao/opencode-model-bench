@@ -32,9 +32,11 @@ def tree(root):
 
 
 def question(qid, category, prompt, workspace, hidden, check, max_steps=30):
-    blob = gzip.compress(json.dumps({"workspace": workspace, "hidden": hidden}, sort_keys=True).encode(), mtime=0)
+    raw = json.dumps({"workspace": workspace, "hidden": hidden}, sort_keys=True).encode()
+    blob = gzip.compress(raw, mtime=0)
     rel = f"tasks/{packrows.safe_id(qid)}.json.gz"
-    grader = {"kind": "agent", "files": rel, "files_sha256": hashlib.sha256(blob).hexdigest(), "check": check,
+    # Hash the uncompressed files: gzip bytes differ between zlib builds, the task does not.
+    grader = {"kind": "agent", "files": rel, "files_sha256": hashlib.sha256(raw).hexdigest(), "check": check,
               "max_steps": max_steps}
     return {"id": packrows.safe_id(qid), "category": category, "prompt": prompt, "grader": grader}, {rel: blob}
 

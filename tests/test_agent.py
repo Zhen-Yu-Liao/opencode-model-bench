@@ -41,9 +41,9 @@ def pack_config(t, url, packs_):
 class AgentTests(unittest.TestCase):
     def test_pack_matches_its_sources(self):
         with tempfile.TemporaryDirectory() as t:
-            agentpack.from_dir(data.ROOT / "suites/src/agentic-core", t)
-            built = data.load(Path(t, "agentic-core/v1/pack.json"))
-        self.assertEqual(built["assets"], data.load(data.ROOT / "suites/packs/agentic-core/v1/pack.json")["assets"])
+            folder = agentpack.from_dir(data.ROOT / "suites/src/agentic-core", t)
+            self.assertEqual((folder / "questions.jsonl").read_text(),
+                             (data.ROOT / "suites/packs/agentic-core/v1/questions.jsonl").read_text())
 
     @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_episode_solves_and_fails(self):
