@@ -33,7 +33,11 @@ def hub(path):
 def generation_defaults(repo, revision=None):
     """Recommended sampling from the model's own generation_config.json; {} if it has none, None if unreachable."""
     try:
-        cfg = hub(f"{repo}/resolve/{revision or 'main'}/generation_config.json")
+        if os.path.isdir(repo):  # a local checkpoint carries its own file
+            local = Path(repo, "generation_config.json")
+            cfg = json.loads(local.read_text(encoding="utf-8")) if local.exists() else {}
+        else:
+            cfg = hub(f"{repo}/resolve/{revision or 'main'}/generation_config.json")
     except HTTPError as exc:
         return {} if exc.code == 404 else None
     except (URLError, OSError, ValueError):
