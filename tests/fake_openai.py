@@ -36,7 +36,8 @@ class FakeModel:
                         return
                     time.sleep(fake.delay)
                     prompt = body["messages"][-1]["content"]
-                    answer = fake.answers.get(prompt, "I do not know")
+                    answer = (fake.answers(body["messages"]) if callable(fake.answers)
+                              else fake.answers.get(prompt, "I do not know"))
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
                     self.end_headers()

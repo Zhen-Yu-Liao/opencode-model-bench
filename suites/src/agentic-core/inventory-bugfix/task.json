@@ -1,0 +1,1 @@
+{"category": "debugging", "checks": ["test_inventory.py", "test_hidden.py"], "remote": ["inventory"], "max_steps": 25}

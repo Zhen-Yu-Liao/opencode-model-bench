@@ -82,7 +82,8 @@ class ReviewFive(unittest.TestCase):
         def wait_all(running, return_when):  # the whole batch at once, the success listed first
             real_wait(running)
             return sorted(running, key=lambda f: f.result()["status"] != "ok"), set()
-        qs = {f"u{i}": {"prompt": "x", "uid": f"u{i}", "benchmark": "b", "prompt_sha256": "h"} for i in range(5)}
+        qs = {f"u{i}": {"prompt": "x", "uid": f"u{i}", "benchmark": "b", "prompt_sha256": "h", "grader": {"kind": "exact"}}
+              for i in range(5)}
         with tempfile.TemporaryDirectory() as t, unittest.mock.patch.object(evalrun.direct, "chat", chat), \
                 unittest.mock.patch.object(evalrun, "wait", wait_all):
             ok = evalrun.ask_all(Path(t), {"id": "m"}, qs, [(u, 0) for u in qs], {"timeout_s": 5}, 3, {}, "quality")

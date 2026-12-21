@@ -1,0 +1,1 @@
+{"category": "ops", "checks": ["test_hidden.py"], "max_steps": 25}

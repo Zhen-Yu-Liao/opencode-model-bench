@@ -3,9 +3,10 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from threading import Lock
 
-from . import data, direct, packs
+from . import agent, data, direct, packs
 from .progress import Progress
 
+RETRY = direct.INFRA | {"skipped"}  # saved but asked again on the next run
 STOP_AFTER = 3  # consecutive infrastructure failures before the run stops instead of burning the queue
 
 
@@ -13,7 +14,7 @@ def done(path, q):
     if not path.exists():
         return False
     saved = data.load(path)
-    return saved.get("prompt_sha256") == q["prompt_sha256"] and saved["status"] not in direct.INFRA
+    return saved.get("prompt_sha256") == q["prompt_sha256"] and saved["status"] not in RETRY
 
 
 def record(path, q, repeat, model, meta, result):
@@ -34,7 +35,9 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
 
         def submit():
             for u, r in queue:
-                running[pool.submit(direct.chat, model, qs[u]["prompt"], cfg["timeout_s"])] = (u, r)
+                q = qs[u]
+                job = (agent.solve, q) if q["grader"]["kind"] == "agent" else (direct.chat, q["prompt"])
+                running[pool.submit(job[0], model, job[1], cfg["timeout_s"])] = (u, r)
                 return True
             return False
 

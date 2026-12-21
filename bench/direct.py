@@ -22,8 +22,10 @@ def endpoint(model):
 
 
 def body(model, prompt):
+    """prompt is one user message, or a whole conversation as a list of chat messages."""
+    messages = list(prompt) if isinstance(prompt, list) else [{"role": "user", "content": prompt}]
     req = {"model": model["served_name"], "stream": True, "stream_options": {"include_usage": True},
-           "messages": [{"role": "user", "content": prompt}]}
+           "messages": messages}
     if model.get("system_prompt"):
         req["messages"].insert(0, {"role": "system", "content": model["system_prompt"]})
     req.update(model.get("sampling", {}))

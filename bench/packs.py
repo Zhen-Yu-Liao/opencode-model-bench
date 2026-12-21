@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import data
 
-GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "code"}
+GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "code", "agent"}
 
 
 def root_of(cfg):
@@ -57,6 +57,14 @@ def select(rows, spec):
     return rows
 
 
+def prompt_key(q):
+    """What an answer depends on; an agent task also depends on its files and check command."""
+    g = q["grader"]
+    if g["kind"] != "agent":
+        return data.digest(q["prompt"])
+    return data.digest([q["prompt"], g["files_sha256"], g.get("checks"), g.get("remote"), g.get("max_steps", 30)])
+
+
 def questions(cfg):
     """All selected questions, each with a unique uid "pack/version/id" and its repeat count."""
     out = {}
@@ -72,10 +80,11 @@ def questions(cfg):
             repeats = spec.get("repeats", q.get("repeats", 1))
             if not isinstance(repeats, int) or isinstance(repeats, bool) or repeats < 1:
                 raise ValueError(f"{uid}: repeats must be a whole number of at least 1, not {repeats!r}")
-            if "tests" in q["grader"]:
-                q = {**q, "grader": {**q["grader"], "tests_path": str(folder / q["grader"]["tests"])}}
+            for key in ("tests", "files"):  # assets of code and agent questions
+                if key in q["grader"]:
+                    q = {**q, "grader": {**q["grader"], f"{key}_path": str(folder / q["grader"][key])}}
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
-                        "repeats": repeats, "prompt_sha256": data.digest(q["prompt"])}
+                        "repeats": repeats, "prompt_sha256": prompt_key(q)}
     if not out:
         raise ValueError("The config selects no questions")
     return out
@@ -114,11 +123,12 @@ def attempt_name(uid, repeat):
 
 
 def sample_of(cfg, qs):
-    """The speed sample a config asks for (default 20 questions)."""
+    """The speed sample a config asks for (default 20 single-turn questions); runs and reports both use it."""
     n = cfg.get("speed_sample", 20)
     if not isinstance(n, int) or isinstance(n, bool) or n < 0:
         raise ValueError(f"speed_sample must be a whole number of at least 0, not {n!r}")
-    return speed_sample(qs, n, cfg.get("seed", 42))
+    single = [u for u, q in qs.items() if q.get("grader", {}).get("kind") != "agent"]  # timing is single-turn only
+    return speed_sample(single, n, cfg.get("seed", 42))
 
 
 def speed_sample(qs, n, seed=42):

@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 NOBODY = 65534
-REPO = str(Path(__file__).resolve().parents[1])  # without root its owner could rewrite the grader
+REPO = str(Path(__file__).resolve().parents[1])  # task sources and hidden checks; without root also the grader itself
 PROTECTED = ("/content/drive", "/root", str(Path.home()), REPO)
 SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
 SCRATCH = ("/tmp", "/dev/shm")  # replaced by fresh empty tmpfs inside, so a home there hides nothing

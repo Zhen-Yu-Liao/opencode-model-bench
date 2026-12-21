@@ -85,7 +85,8 @@ class ReviewSix(unittest.TestCase):
         def wait_all(running, return_when):
             real_wait(running)
             return set(running), set()
-        qs = {f"u{i}": {"prompt": "x", "uid": f"u{i}", "benchmark": "b", "prompt_sha256": "h"} for i in range(8)}
+        qs = {f"u{i}": {"prompt": "x", "uid": f"u{i}", "benchmark": "b", "prompt_sha256": "h", "grader": {"kind": "exact"}}
+              for i in range(8)}
         with tempfile.TemporaryDirectory() as t, \
                 unittest.mock.patch.object(evalrun.direct, "chat", lambda *_: {"status": next(statuses), "answer": ""}), \
                 unittest.mock.patch.object(evalrun, "wait", wait_all):
