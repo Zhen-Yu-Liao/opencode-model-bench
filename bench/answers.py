@@ -75,7 +75,9 @@ def same_math(given, expected):
     if a == b:
         return True
     x, y = number(a), number(b)
-    return x is not None and y is not None and abs(float(x) - float(y)) <= 1e-6 * max(1, abs(float(y)))
+    if x is None or y is None:
+        return False
+    return abs(x - y) <= Fraction(1, 10**6) * max(1, abs(y))  # exact arithmetic: no float overflow
 
 
 def integer(text):
@@ -87,7 +89,8 @@ def integer(text):
 
 
 def normalize_text(s):
-    return re.sub(r"[\s.,;:!?\"'`*]+", " ", s.casefold()).strip()
+    # punctuation inside a number ("1.2", "3:14") is part of the answer, everywhere else it is noise
+    return re.sub(r"(?:\s|[;!?\"'`*]|(?<!\d)[.,:]|[.,:](?!\d))+", " ", s.casefold()).strip()
 
 
 def code(text, lang="python"):

@@ -61,6 +61,11 @@ class GraderTests(unittest.TestCase):
         text = {"kind": "exact_norm", "value": "Marie Curie"}
         self.assertTrue(grade.score(text, "Explanation...\nAnswer: marie curie."))
         self.assertFalse(grade.score(text, "Answer: Pierre Curie"))
+        for bad in ["Answer: 1,2", "Answer: 3:14"]:  # punctuation inside a number is not noise
+            self.assertFalse(grade.score({"kind": "exact_norm", "value": "1.2" if "1" in bad else "3.14"}, bad))
+        self.assertTrue(grade.score({"kind": "exact_norm", "value": "3.14"}, "Answer: 3.14."))
+        self.assertFalse(grade.score({"kind": "math", "value": "1"}, "\\boxed{1e400}"))
+        self.assertIn(ifeval_rules.is_json("[" * 100_000 + "]" * 100_000), (True, False))  # never raises
 
     def test_rows_become_questions(self):
         q = packrows.mmlu_pro({"question_id": 7, "category": "law", "question": "Q?",
