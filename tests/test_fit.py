@@ -61,7 +61,10 @@ class FitTests(unittest.TestCase):
         self.assertEqual([g["name"] for g in fit.visible(gpus, "1")], ["L4"])
         self.assertEqual([g["name"] for g in fit.visible(gpus, "1,0")], ["L4", "A100-80GB"])
         self.assertEqual(fit.visible(gpus, ""), [])
-        self.assertEqual(fit.visible(gpus, "GPU-1234"), gpus)
+        self.assertEqual([g["name"] for g in fit.visible(gpus, "GPU-b", {"GPU-b": "1"})], ["L4"])
+        self.assertEqual(fit.visible(gpus, "MIG-x", {}), [])  # unknown names count no GPU, so tp is refused
+        fp8 = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384, "vllm_args": ["--quantization", "fp8"]}
+        self.assertEqual(fit.plan(fp8, 3000, 8, A100, facts(16.4))["weights_gib"], 8.2)
         m = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384, "vllm_args": ["--tensor-parallel-size", "2"]}
         uneven = fit.plan(m, 3000, 8, gpus, facts(60))  # 30 GiB per rank cannot load on the 22.5 GiB card
         self.assertFalse(uneven["fits"])
