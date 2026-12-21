@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+from urllib.parse import urlsplit
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -12,7 +13,9 @@ THINK = re.compile(r"<think>.*?</think>", re.S)
 
 def endpoint(model):
     url = os.environ.get(model.get("base_url_env", ""), "") or model.get("base_url", "")
-    if not url.startswith(("http://127.0.0.1", "http://localhost", "https://")):
+    parts = urlsplit(url)
+    loopback = parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost", "::1"}
+    if not (loopback or (parts.scheme == "https" and parts.hostname)) or parts.username or parts.password:
         raise ValueError(f"{model['id']}: base_url must be HTTPS or a loopback HTTP address")
     return url.rstrip("/")
 
@@ -81,6 +84,8 @@ def chat(model, prompt, timeout):
     except ValueError as exc:
         return {**result("infra_error", start, first, content, reasoning, finish, usage),
                 "error": f"bad stream: {exc}"}
+    if finish is None:  # the stream ended without a finish reason: the server dropped the connection
+        return {**result("infra_error", start, first, content, reasoning, finish, usage), "error": "incomplete stream"}
     return result("ok", start, first, content, reasoning, finish, usage)
 
 

@@ -64,7 +64,7 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
 
 
 def run_model(folder, model, qs, cfg, meta):
-    concurrency = int(model.get("concurrency", cfg.get("concurrency", 1)))
+    concurrency = max(1, int(model.get("concurrency", cfg.get("concurrency", 1))))
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     started = time.time()
     ok = ask_all(folder, model, qs, jobs, cfg, concurrency, meta, "quality")

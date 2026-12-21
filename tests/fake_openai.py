@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class FakeModel:
-    def __init__(self, answers, name="fake", fail=False, delay=0.0):
-        self.answers, self.name, self.fail, self.delay = answers, name, fail, delay
+    def __init__(self, answers, name="fake", fail=False, delay=0.0, drop=False):
+        self.answers, self.name, self.fail, self.delay, self.drop = answers, name, fail, delay, drop
         self.requests, self.active, self.peak = [], 0, 0
         self.lock = threading.Lock()
         fake = self
@@ -44,9 +44,10 @@ class FakeModel:
                               {"choices": [{"delta": {"content": answer}}]},
                               {"choices": [{"delta": {}, "finish_reason": "stop"}]},
                               {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}]
-                    for c in chunks:
+                    for c in chunks[:1] if fake.drop else chunks:  # drop: the connection ends early
                         self.wfile.write(b"data: " + json.dumps(c).encode() + b"\n\n")
-                    self.wfile.write(b"data: [DONE]\n\n")
+                    if not fake.drop:
+                        self.wfile.write(b"data: [DONE]\n\n")
                 finally:
                     with fake.lock:
                         fake.active -= 1

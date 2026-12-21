@@ -41,6 +41,8 @@ def choice(text, letters):
         if candidate:
             candidate = candidate.replace("\\text{", "").replace("}", "").strip()
             m = re.fullmatch(bare, candidate) if full else re.match(pattern, candidate)
+            if m and re.match(rf"\s*(?:or|and|/|,|&)\s*\(?[{letters}]\b", candidate[m.end():], re.I):
+                return None  # "C or D" names two options
             if m:
                 return m.group(1)
     return None
@@ -78,9 +80,8 @@ def same_math(given, expected):
 
 def integer(text):
     candidate = boxed(text) or last_answer_line(text)
-    if candidate is None:
-        found = re.findall(r"-?\d+", text)
-        candidate = found[-1] if found else None
+    if candidate is None and re.fullmatch(r"\s*-?\d+\s*\.?\s*", text):
+        candidate = text.strip().rstrip(".")  # a bare number is an answer; a number inside reasoning is not
     value = number(candidate) if candidate else None
     return int(value) if value is not None and value.denominator == 1 else None
 

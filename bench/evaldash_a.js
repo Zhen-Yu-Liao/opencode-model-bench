@@ -95,7 +95,7 @@ function dotPlot() {
     txt(svg, 0, y0 + rowH / 2 + 4, b, { class: "label" });
     for (const r of DATA.table.filter((t) => t.benchmark === b && t.accuracy != null)) {
       const y = y0 + 10 + 12 * IDX[r.folder];
-      const tip = `${label(r.folder)}\n${b}：${pct(r.accuracy)}（${r.correct}/${r.scored}）`;
+      const tip = `${label(r.folder)}\n${b}：${pct(r.accuracy)}（${r.questions} 題，${r.scored} 次作答）`;
       if (r.ci95) el("line", { x1: x(r.ci95[0]), x2: x(r.ci95[1]), y1: y, y2: y, stroke: color(r.folder), "stroke-width": 2 }, svg);
       el("circle", { cx: x(r.accuracy), cy: y, r: 4.5, fill: color(r.folder), stroke: "var(--surface-1)", "stroke-width": 2, "data-tip": tip }, svg);
     }

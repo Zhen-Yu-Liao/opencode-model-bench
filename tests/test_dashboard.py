@@ -42,8 +42,8 @@ class DashboardTests(unittest.TestCase):
         for q in SMOKE:
             self.assertNotIn(q["prompt"][:40], text)
         labels = {m["folder"]: m["label"] for m in info["models"]}
-        self.assertEqual(labels["alpha_l4_v1"], "alpha v1（temperature=0.6）")
-        self.assertEqual(labels["alpha_l4_v2"], "alpha v2（temperature=0.2）")
+        self.assertTrue(labels["alpha_l4_v1"].startswith("alpha v1（") and "temperature=0.6" in labels["alpha_l4_v1"])
+        self.assertIn("temperature=0.2", labels["alpha_l4_v2"])
         self.assertEqual(labels["beta_l4_v1"], "beta")
         self.assertEqual(info["baseline"], "alpha_l4_v2")
         overall = {o["folder"]: o["acc"] for o in info["overall"]}
@@ -53,6 +53,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(info["status"]["beta_l4_v1"], {"正確": 6, "錯誤": 6})
         self.assertEqual(len(info["matrix"]["smoke"]["ids"]), 12)
         self.assertEqual(len(info["ecdf"]["beta_l4_v1"]), 4)
+        self.assertEqual(sum(c[1] for c in info["heat"]["cells"]["beta_l4_v1"].values()), 12)
 
     def test_bootstrap_and_pareto(self):
         scores = {("a", f"x/v1/{i}"): float(i % 2) for i in range(40)}

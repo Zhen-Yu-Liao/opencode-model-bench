@@ -37,7 +37,7 @@ function heatmap() {
         td.style.background = `color-mix(in oklab, var(--seq-1) ${p}%, var(--seq-0))`;
         td.style.color = p > 55 ? "var(--surface-1)" : "var(--text-primary)";
         td.append(html("small", ` ${c[1]}`, { style: "color:inherit;opacity:.75" }));
-        td.title = `${m.label}\n${key}：${c[0]}/${c[1]}`;
+        td.title = `${m.label}\n${key}：${pct(c[0] / c[1])}，${c[1]} 題`;
       }
       row.append(td);
     }

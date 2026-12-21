@@ -10,14 +10,18 @@ PARTS = ("evaldash.html", "evaldash_a.js", "evaldash_b.js")
 
 
 def heat(rows, folders):
-    cells = defaultdict(lambda: [0, 0])
+    """Category accuracy with repeats of a question averaged first: [sum of question means, questions]."""
+    per_q = defaultdict(list)
     for r in rows:
         if r["phase"] == "attempts" and r["correct"] is not None:
-            c = cells[(f"{r['benchmark']} · {r.get('category') or '—'}", r["folder"])]
-            c[0], c[1] = c[0] + r["correct"], c[1] + 1
+            per_q[(f"{r['benchmark']} · {r.get('category') or '—'}", r["folder"], r["uid"])].append(float(r["correct"]))
+    cells = defaultdict(lambda: [0.0, 0])
+    for (key, folder, _), v in per_q.items():
+        c = cells[(key, folder)]
+        c[0], c[1] = c[0] + sum(v) / len(v), c[1] + 1
     keys = sorted({k for k, _ in cells})
-    return {"rows": keys, "cells": {f: {k: [cells[(k, f)][0], cells[(k, f)][1]] for k in keys if (k, f) in cells}
-                                    for f in folders}}
+    return {"rows": keys, "cells": {f: {k: [round(cells[(k, f)][0], 4), cells[(k, f)][1]] for k in keys
+                                        if (k, f) in cells} for f in folders}}
 
 
 def speed(rows, folders):
