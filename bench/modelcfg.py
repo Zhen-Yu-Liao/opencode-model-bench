@@ -1,0 +1,108 @@
+"""One JSON per model; answer-affecting settings decide the version, the GPU only the folder."""
+import json
+import os
+import re
+from collections import Counter
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+from . import data, hardware
+
+SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
+# Engine flags that change speed or memory, never the tokens a request produces.
+SPEED_FLAGS = {"--max-num-seqs", "--gpu-memory-utilization", "--port", "--host", "--max-num-batched-tokens",
+               "--enable-prefix-caching", "--no-enable-prefix-caching", "--swap-space", "--enforce-eager",
+               "--tensor-parallel-size", "--disable-log-requests", "--disable-log-stats", "--block-size"}
+ANSWER_KEYS = ("engine", "hf_repo", "revision", "quantization", "dtype", "context", "sampling", "max_tokens",
+               "chat_template_kwargs", "system_prompt", "reasoning_parser", "tool_parser", "engine_version")
+ALLOWED = set(ANSWER_KEYS) | {"served_name", "base_url", "base_url_env", "api_key_env", "vllm_args",
+                              "concurrency", "gpu_label", "notes", "id"}
+
+
+def generation_defaults(repo, revision=None):
+    """Recommended sampling from the model's own generation_config.json, if published."""
+    url = f"https://huggingface.co/{repo}/resolve/{revision or 'main'}/generation_config.json"
+    token = os.environ.get("HF_TOKEN")
+    try:
+        req = Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+        with urlopen(req, timeout=10) as response:
+            cfg = json.load(response)
+    except (URLError, OSError, ValueError):
+        return {}
+    return {k: cfg[k] for k in SAMPLING if isinstance(cfg.get(k), (int, float))}
+
+
+def load(model_id, path, fetch=generation_defaults):
+    m = data.load(path)
+    unknown = m.keys() - ALLOWED
+    if unknown:
+        raise ValueError(f"{path}: unknown fields {sorted(unknown)}")
+    m["id"] = data.ident(model_id)
+    m.setdefault("engine", "vllm")
+    if m["engine"] not in {"vllm", "endpoint"}:
+        raise ValueError(f"{model_id}: engine is vllm or endpoint")
+    if m["engine"] == "vllm" and not m.get("hf_repo"):
+        raise ValueError(f"{model_id}: a vllm model needs hf_repo")
+    if m["engine"] == "endpoint" and not (m.get("base_url") or m.get("base_url_env")):
+        raise ValueError(f"{model_id}: an endpoint model needs base_url or base_url_env")
+    m.setdefault("served_name", (m.get("hf_repo") or model_id).rsplit("/", 1)[-1])
+    own = m.get("sampling", {})
+    defaults = fetch(m["hf_repo"], m.get("revision")) if m.get("hf_repo") else {}
+    m["sampling"] = {**defaults, **own}
+    m["sampling_source"] = {k: "model_json" if k in own else "generation_config" for k in m["sampling"]}
+    for key in m["sampling"]:
+        if key not in SAMPLING and key != "seed":
+            raise ValueError(f"{model_id}: unsupported sampling field {key}")
+    return m
+
+
+def answer_settings(m):
+    settings = {k: m[k] for k in ANSWER_KEYS if m.get(k) not in (None, {}, [])}
+    args, skip = [], False
+    for arg in m.get("vllm_args", []):
+        name = arg.split("=", 1)[0]
+        if skip:
+            skip = False
+        elif name in SPEED_FLAGS:
+            skip = "=" not in arg
+        else:
+            args.append(arg)
+    if args:
+        settings["vllm_args"] = args
+    if m["engine"] == "endpoint":
+        settings["served_name"] = m["served_name"]
+    return settings
+
+
+def gpu_label(m):
+    if m.get("gpu_label"):
+        return data.ident(m["gpu_label"])
+    gpus = hardware.inventory() if m["engine"] == "vllm" else []
+    names = [re.sub(r"^(nvidia|tesla)[ -]+", "", g["name"].lower()) for g in gpus]
+    parts = [f"{n}x{k}" if n > 1 else k for k, n in sorted(Counter(names).items())]
+    label = re.sub(r"[^a-z0-9.]+", "-", "+".join(parts)).strip("-")
+    return label or ("remote" if m["engine"] == "endpoint" else "gpu-unknown")
+
+
+def version(store, m, write=True):
+    """Return (folder, version number, changed keys vs the latest version); plan uses write=False."""
+    settings = answer_settings(m)
+    key = data.digest(settings)
+    ledger_path = Path(store) / "results" / "_versions" / f"{m['id']}.json"
+    ledger = data.load(ledger_path) if ledger_path.exists() else {"versions": []}
+    known = {v["fingerprint"]: v for v in ledger["versions"]}
+    last = ledger["versions"][-1]["settings"] if ledger["versions"] else {}
+    changed = sorted(k for k in settings.keys() | last.keys() if settings.get(k) != last.get(k))
+    if key in known:
+        n = known[key]["version"]
+    else:
+        n = len(ledger["versions"]) + 1
+        if write:
+            ledger["versions"].append({"version": n, "fingerprint": key, "settings": settings})
+            data.save(ledger_path, ledger)
+    folder = Path(store) / "results" / f"{m['id']}_{gpu_label(m)}_v{n}"
+    if write:
+        data.save(folder / "model.json", {"id": m["id"], "version": n, "fingerprint": key,
+                                          "settings": settings, "sampling_source": m["sampling_source"]})
+    return folder, n, changed if key not in known else []
