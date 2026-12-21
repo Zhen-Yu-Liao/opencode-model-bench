@@ -73,3 +73,10 @@ def usage(line):
         return json.loads(line[5:]).get("usage") or {}
     except (ValueError, AttributeError):
         return {}
+
+
+def drain(stream, size, cap=64 << 20):
+    """Read and drop a request body the relay refuses (up to `cap` bytes)."""
+    left = min(size, cap)
+    while left > 0 and (chunk := stream.read(min(left, 1 << 16))):
+        left -= len(chunk)

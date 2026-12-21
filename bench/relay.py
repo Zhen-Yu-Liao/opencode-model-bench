@@ -1,9 +1,8 @@
 """Let a sandboxed agent reach the model, and nothing else.
 
-The sandbox has no network. The host serves the model's chat API on a Unix socket (`Relay`); inside the
-sandbox a tiny bridge (`BRIDGE`) listens on 127.0.0.1 and forwards to that socket. The relay adds the API key
-(so it never enters the sandbox), applies the model JSON's sampling settings, and counts requests, tokens and
-upstream failures, which tells a broken setup apart from a model that tried and failed.
+The sandbox has no network. The host serves the model's chat API on a Unix socket (`Relay`); inside the sandbox a
+tiny bridge (`BRIDGE`) listens on 127.0.0.1 and forwards to that socket. The relay adds the API key (so it never
+enters the sandbox), applies the model JSON's sampling settings, and counts requests, tokens and upstream failures.
 """
 import http.client
 import json
@@ -15,9 +14,8 @@ from http.server import BaseHTTPRequestHandler
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
-from . import direct
+from . import direct, relaybody
 from .bridge import BRIDGE  # noqa: F401  (re-exported for ocagent)
-from . import relaybody
 from .relaybody import CHAT, MAX_BODY, OPENER, cut, output, request_body, stream_error
 
 
@@ -75,6 +73,7 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         path = self.path.split("/v1", 1)[-1] if "/v1" in self.path else self.path
         if path.split("?")[0] != CHAT or not 0 < size <= MAX_BODY:
+            relaybody.drain(self.rfile, size)  # read what was sent, so the client gets this reply and not a reset
             return self.reply(404 if size else 400, b'{"error": "only chat completions are relayed"}')
         try:
             body = json.loads(self.rfile.read(size))
@@ -122,11 +121,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.note(first_token_s=time.perf_counter() - self.server.started)
                 if failed := stream_error(line):  # the server failed mid-stream yet ended it properly
                     self.server.note(upstream_errors=f"stream error: {failed}", infra=1)
-                done = done or line.strip() in (b"data: [DONE]", b"data:[DONE]")
+                end = line.strip() in (b"data: [DONE]", b"data:[DONE]")
+                done = done or end
                 try:
-                    self.wfile.write(line)
+                    self.wfile.write(line + (b"\n" if end else b""))  # the blank line closes the last event
                     self.wfile.flush()
                 except OSError:  # the agent is gone (its episode ended): not the model server's fault
+                    return
+                if end:  # finished, even if the server keeps the connection open
                     return
         except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:  # reading upstream failed
             if not self.server.closing:

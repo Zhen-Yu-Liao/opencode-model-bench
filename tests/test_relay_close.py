@@ -15,7 +15,7 @@ from test_relay import ask  # noqa: E402
 
 from bench import memcap, ocagent, relay, sandbox  # noqa: E402
 
-RELEASE = threading.Event()
+RELEASE, HOLD = threading.Event(), threading.Event()
 
 
 class Slow(BaseHTTPRequestHandler):
@@ -44,7 +44,37 @@ class Failing(BaseHTTPRequestHandler):
         self.wfile.write(b'data: {"error": {"message": "server_error", "code": 500}}\n\ndata: [DONE]\n\n')
 
 
+class OpenAfterDone(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b'data: {"choices": [{"delta": {"content": "hi"}}]}\n\ndata: [DONE]\n')
+        self.wfile.flush()
+        HOLD.wait(30)  # the response is complete, but the connection stays open
+
+
 class RelayCloseTests(unittest.TestCase):
+    def test_a_finished_stream_ends_at_its_marker_even_if_the_server_keeps_it_open(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), OpenAfterDone)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with relay.Relay({"id": "m", "base_url": f"http://127.0.0.1:{srv.server_address[1]}/v1", "served_name": "f"},
+                             os.path.join(tempfile.mkdtemp(), "s"), 4) as r:
+                start = time.perf_counter()
+                status, body = ask(r.server_address, "POST", "/v1/chat/completions", b'{"messages": [], "stream": true}')
+                took = time.perf_counter() - start
+        finally:
+            HOLD.set()
+            srv.shutdown()
+        self.assertTrue(body.endswith(b"data: [DONE]\n\n"))
+        self.assertLess(took, 3)
+        self.assertEqual(r.stats["infra"], 0)
+
     def test_an_error_event_inside_a_finished_stream_is_infra(self):
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Failing)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -55,6 +85,11 @@ class RelayCloseTests(unittest.TestCase):
         finally:
             srv.shutdown()
         self.assertEqual((r.stats["infra"], r.stats["upstream_errors"]), (1, ["stream error: server_error"]))
+
+    def test_a_refused_request_is_read_before_the_reply(self):
+        with relay.Relay({"id": "m", "base_url": "http://127.0.0.1:9/v1", "served_name": "f"},
+                         os.path.join(tempfile.mkdtemp(), "s"), 4) as r:  # replying first would reset the sender
+            self.assertEqual(ask(r.server_address, "POST", "/v1/files", b"x" * (4 << 20))[0], 404)
 
     @REAL
     def test_the_result_names_the_memory_cap_in_force(self):
