@@ -61,6 +61,8 @@ def questions(cfg):
         meta, rows = load_pack(folder)
         for q in select(rows, spec):
             uid = f"{meta['name']}/{meta['version']}/{q['id']}"
+            if "__" in uid or uid.count("/") != 2:  # attempt files join the parts with "__"
+                raise ValueError(f"{uid}: pack names, versions and ids may not contain '/' or '__'")
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
                         "repeats": spec.get("repeats", q.get("repeats", 1)),
                         "prompt_sha256": data.digest(q["prompt"])}
