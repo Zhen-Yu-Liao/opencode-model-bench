@@ -20,7 +20,12 @@ def serve(server):
     while True:
         client, _ = server.accept()
         upstream = socket.socket(socket.AF_UNIX)
-        upstream.connect(sock)
+        try:
+            upstream.connect(sock)
+        except OSError:  # drop this connection, keep serving the next one
+            client.close()
+            upstream.close()
+            continue
         for pair in ((client, upstream), (upstream, client)):
             threading.Thread(target=pump, args=pair, daemon=True).start()
 server = socket.create_server(("127.0.0.1", port))

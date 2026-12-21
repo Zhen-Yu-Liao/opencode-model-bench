@@ -32,7 +32,7 @@ def prefix(paths=PROTECTED, loopback=False):
     """As root: new network and mount namespaces, private folders hidden under empty tmpfs, then uid nobody."""
     if shutil.which("unshare") is None:
         raise RuntimeError("Code grading needs util-linux unshare for network isolation")
-    up = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(LOOPBACK)}; " if loopback else ""
+    up = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(LOOPBACK)} || exit 97; " if loopback else ""  # no bridge without lo
     if os.geteuid() != 0:
         return ["unshare", "-rn", "--", "sh", "-c", up + 'exec "$@"', "sandbox"] if up else ["unshare", "-rn", "--"]
     hide = [p for p in dict.fromkeys(paths) if p and p != "/" and not sys.executable.startswith(p.rstrip("/") + "/")]

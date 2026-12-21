@@ -17,7 +17,7 @@ from urllib.request import Request
 
 from . import direct
 from .bridge import BRIDGE  # noqa: F401  (re-exported for ocagent)
-from .relaybody import CHAT, MAX_BODY, OPENER, request_body
+from .relaybody import CHAT, MAX_BODY, OPENER, output, request_body
 
 
 class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -28,7 +28,7 @@ class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         self.stats = {"requests": 0, "upstream_errors": [], "infra": 0, "first_token_s": None, "prompt_tokens": 0,
                       "completion_tokens": 0}
         self.open, self.idle = set(), threading.Condition(self.lock)  # upstream responses still streaming
-        self.started = time.perf_counter()
+        self.started = None  # set by the first request, so OpenCode's start-up is not counted
         super().__init__(path, Handler)
         os.chmod(path, 0o666)  # the sandbox user connects to it
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -38,6 +38,8 @@ class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             for k, v in kw.items():
                 if k == "upstream_errors":
                     self.stats[k].append(v)
+                elif k == "first_request":
+                    self.started = self.started or v
                 elif k == "first_token_s":
                     self.stats[k] = self.stats[k] if self.stats[k] is not None else v
                 else:
@@ -84,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
         server, m = self.server, self.server.model
         key = os.environ.get(m.get("api_key_env", ""), "")
         headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
-        server.note(requests=1)
+        server.note(requests=1, first_request=time.perf_counter())
         try:
             response = OPENER.open(Request(direct.endpoint(m) + CHAT, data, headers), timeout=server.timeout)
         except HTTPError as exc:  # 5xx, 408, 429 and auth are the server's fault; a 400 (too long) is the agent's
@@ -114,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
             for line in response:
                 if line.startswith(b"data:") and b'"usage"' in line:
                     self.count(line)
-                elif line.startswith(b"data:") and b'"delta"' in line:
+                elif self.server.stats["first_token_s"] is None and output(line):
                     self.server.note(first_token_s=time.perf_counter() - self.server.started)
                 done = done or line.strip() in (b"data: [DONE]", b"data:[DONE]")
                 try:

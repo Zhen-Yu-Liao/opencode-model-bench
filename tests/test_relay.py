@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -14,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import ifbench_rules, ocagent, relay, sandbox, scoring  # noqa: E402
+from bench import agent, ifbench_rules, ocagent, relay, sandbox, scoring  # noqa: E402
 
 
 class UnixHTTP(http.client.HTTPConnection):
@@ -112,6 +113,27 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(status, "error")
         self.assertIn("MemoryError", err)
 
+
+    def test_bridge_survives_a_failed_connect_and_first_token_counts_output_only(self):
+        probe = ("import socket\nfor _ in range(2):\n    s = socket.create_connection(('127.0.0.1', 18799))\n"
+                 "    s.settimeout(3)\n    assert s.recv(1) == b''\nprint('alive')")
+        out = subprocess.run([sys.executable, "-c", relay.BRIDGE, "18799", "/nonexistent.sock", sys.executable, "-c", probe],
+                             capture_output=True, text=True, timeout=20)
+        self.assertIn("alive", out.stdout, out.stderr)
+        self.assertFalse(relay.output(b'data: {"choices": [{"delta": {"role": "assistant", "content": ""}}]}'))
+        self.assertTrue(relay.output(b'data: {"choices": [{"delta": {"content": "hi"}}]}'))
+        with FakeModel({}) as fake, relayed(fake.url) as r:
+            self.assertIsNone(r.started)  # OpenCode's start-up is not part of the first-token time
+        q = {"grader": {"kind": "agent"}}
+        with unittest.mock.patch.object(ocagent, "setup_problem", return_value="broken"):
+            res = agent.solve({"served_name": "x"}, q, 5)
+        self.assertEqual({k: res[k] for k in ("agent_passed", "check_output")}, {"agent_passed": None, "check_output": ""})
+
+    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
+    def test_no_bridge_runs_without_loopback(self):
+        with unittest.mock.patch.object(sandbox, "LOOPBACK", "raise SystemExit(1)"):
+            status, out, _ = sandbox.run(["-c", "print('ran')"], loopback=True)
+        self.assertEqual((status, out), ("error", ""))
 
 if __name__ == "__main__":
     unittest.main()

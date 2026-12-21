@@ -55,10 +55,12 @@ def blocked():
 def solve(model, q, timeout):
     """Run one episode; returns a direct.chat-like result plus steps, transcript and the check verdict."""
     if blocked():
-        return {"status": "skipped", "answer": "", "error": f"sandbox can still reach {blocked()}", "total_s": 0}
+        return {"status": "skipped", "answer": "", "error": f"sandbox can still reach {blocked()}", "total_s": 0,
+                "agent_passed": None, "check_output": ""}
     problem = ocagent.setup_problem(model)
     if problem:
-        return {"status": "setup_error", "answer": "", "error": problem, "total_s": 0, "agent_version": VERSION}
+        return {"status": "setup_error", "answer": "", "error": problem, "total_s": 0, "agent_version": VERSION,
+                "agent_passed": None, "check_output": ""}
     with EPISODE:
         return episode(model, q, timeout)
 

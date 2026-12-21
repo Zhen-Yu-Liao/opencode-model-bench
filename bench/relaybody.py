@@ -1,4 +1,5 @@
 """What the relay sends upstream: the agent's request with the model JSON's settings on top."""
+import json
 from urllib.request import HTTPRedirectHandler, build_opener
 
 MAX_BODY = 16 << 20  # a whole long conversation fits; anything bigger is refused before it is read
@@ -34,3 +35,13 @@ def with_system(prompt, messages):
         merged = [{"type": "text", "text": prompt}, *content] if isinstance(content, list) else f"{prompt}\n\n{content}"
         return [{**first, "content": merged}, *messages[1:]]
     return [{"role": "system", "content": prompt}, *messages]
+
+
+def output(line):
+    """True for a stream event that carries generated text, reasoning or a tool call."""
+    try:
+        choices = json.loads(line[5:]).get("choices") or [] if line.startswith(b"data:") else []
+    except (ValueError, AttributeError):
+        return False
+    return any(isinstance(c, dict) and any((c.get("delta") or {}).get(k) for k in
+                                           ("content", "reasoning_content", "reasoning", "tool_calls")) for c in choices)
