@@ -6,7 +6,7 @@ from threading import Lock
 from . import agent, data, direct, packs
 from .progress import Progress
 
-RETRY = direct.INFRA | {"skipped"}  # saved but asked again on the next run
+RETRY = direct.INFRA | {"skipped", "setup_error"}  # saved but asked again on the next run
 STOP_AFTER = 3  # consecutive infrastructure failures before the run stops instead of burning the queue
 
 

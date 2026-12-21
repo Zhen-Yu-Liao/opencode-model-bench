@@ -23,15 +23,21 @@ PROTECTED = ("/content/drive", "/root", str(Path.home()), REPO)
 SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
 
 
-def prefix(paths=PROTECTED):
+# Bring up the loopback device of the new network namespace (it starts down), for a local model bridge.
+LOOPBACK = ("import fcntl, socket, struct; s = socket.socket(); f = struct.unpack('16sH14s', fcntl.ioctl(s, 0x8913, "
+            "struct.pack('16sH14s', b'lo', 0, b'')))[1]; fcntl.ioctl(s, 0x8914, struct.pack('16sH14s', b'lo', f | 1, b''))")
+
+
+def prefix(paths=PROTECTED, loopback=False):
     """As root: new network and mount namespaces, private folders hidden under empty tmpfs, then uid nobody."""
     if shutil.which("unshare") is None:
         raise RuntimeError("Code grading needs util-linux unshare for network isolation")
+    up = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(LOOPBACK)}; " if loopback else ""
     if os.geteuid() != 0:
-        return ["unshare", "-rn", "--"]
+        return ["unshare", "-rn", "--", "sh", "-c", up + 'exec "$@"', "sandbox"] if up else ["unshare", "-rn", "--"]
     hide = [p for p in dict.fromkeys(paths) if p and p != "/" and not sys.executable.startswith(p.rstrip("/") + "/")]
     mask = " ".join(shlex.quote(p) for p in hide)
-    script = (f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=700 tmpfs "$d" 2>/dev/null; done; '
+    script = (up + f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=700 tmpfs "$d" 2>/dev/null; done; '
               f'for d in /tmp /dev/shm; do [ -d "$d" ] && mount -t tmpfs -o size={SCRATCH_MB}m,mode=1777 tmpfs "$d" '
               '2>/dev/null; done; exec "$@"')
     drop = ["setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups", "--"]
@@ -42,7 +48,8 @@ def prefix(paths=PROTECTED):
 def limits(cpu_s, memory_mb):
     def apply():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
-        resource.setrlimit(resource.RLIMIT_AS, (memory_mb << 20, memory_mb << 20))
+        if memory_mb:  # None for runtimes that reserve large virtual address space (the OpenCode binary)
+            resource.setrlimit(resource.RLIMIT_AS, (memory_mb << 20, memory_mb << 20))
         resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         if os.geteuid() == 0:  # the child becomes uid nobody, so this caps a fork bomb without touching the caller
@@ -51,12 +58,13 @@ def limits(cpu_s, memory_mb):
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False):
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False):
     """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
-    cmd = [*prefix(), "bash", "-c", args] if shell else [*prefix(), sys.executable, "-I", *args]
+    base = prefix(loopback=loopback)
+    cmd = [*base, "bash", "-c", args] if shell else [*base, sys.executable, "-I", *args]
     path = ":".join(dict.fromkeys([os.path.dirname(sys.executable), "/usr/local/bin", "/usr/bin", "/bin"]))
     env = {"PATH": path, "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8",
-           "PYTHONDONTWRITEBYTECODE": "1"}
+           "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,
                              preexec_fn=limits(int(timeout) + 1, memory_mb))

@@ -47,7 +47,7 @@ class CodeGrader:
 
 def judge(q, a, code=None):
     if q["grader"]["kind"] == "agent":  # the final workspace decides, however the episode ended
-        return a.get("agent_passed") if a["status"] not in {"infra_error", "auth", "quota", "skipped"} else None
+        return a.get("agent_passed") if a["status"] not in {"infra_error", "auth", "quota", "skipped", "setup_error"} else None
     if q["grader"]["kind"] == "code" and (code is None or code.unavailable()):
         return None  # without the sandbox no code answer is scored, not even a truncated one
     if a["status"] != "ok":

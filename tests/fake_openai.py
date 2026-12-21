@@ -35,7 +35,7 @@ class FakeModel:
                         self.end_headers()
                         return
                     time.sleep(fake.delay)
-                    prompt = body["messages"][-1]["content"]
+                    prompt = body["messages"][-1].get("content")
                     answer = (fake.answers(body["messages"]) if callable(fake.answers)
                               else fake.answers.get(prompt, "I do not know"))
                     self.send_response(200)
@@ -45,9 +45,15 @@ class FakeModel:
                         self.wfile.write(b": ping\n\n")
                         self.wfile.flush()
                         time.sleep(0.02)
+                    if isinstance(answer, dict):  # {"tool": name, "args": {...}}: a tool call, as OpenCode expects
+                        call = {"index": 0, "id": f"call_{len(fake.requests)}", "type": "function",
+                                "function": {"name": answer["tool"], "arguments": json.dumps(answer["args"])}}
+                        said, finish = {"role": "assistant", "tool_calls": [call]}, "tool_calls"
+                    else:
+                        said, finish = {"content": answer}, "stop"
                     chunks = [{"choices": [{"delta": {"reasoning_content": "thinking..."}}]},
-                              {"choices": [{"delta": {"content": answer}}]},
-                              {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+                              {"choices": [{"delta": said}]},
+                              {"choices": [{"delta": {}, "finish_reason": finish}]},
                               {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}]
                     for c in chunks[:1] if fake.drop else chunks:  # drop: the connection ends early
                         self.wfile.write(b"data: " + json.dumps(c).encode() + b"\n\n")
