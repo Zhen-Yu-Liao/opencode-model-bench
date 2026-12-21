@@ -61,15 +61,16 @@ def flag(m, name):
     return None
 
 
-def visible(gpus, env=None):
+def visible(gpus, env=None, uuids=None):
     """The GPUs vLLM will see, in its order, when CUDA_VISIBLE_DEVICES selects or reorders them."""
     env = os.environ.get("CUDA_VISIBLE_DEVICES") if env is None else env
     if env is None:
         return gpus
     tokens = [t.strip() for t in env.split(",") if t.strip()]
-    if not all(t.lstrip("-").isdigit() for t in tokens):  # UUID or MIG names: keep the full list
-        return gpus
     by_index = {str(g["index"]): g for g in gpus}
+    if not all(t.lstrip("-").isdigit() for t in tokens):  # GPU-<uuid> names: map them to indexes
+        uuids = {row[1]: row[0] for row in hardware.command("index,uuid") if len(row) == 2} if uuids is None else uuids
+        tokens = [uuids.get(t, t) for t in tokens]  # a MIG name stays unknown, so nothing is counted
     out = []
     for t in tokens:
         if t not in by_index:  # CUDA stops at the first invalid entry
@@ -86,7 +87,9 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     """Return a dict: fits, context, concurrency, and the numbers behind them (sizes in GiB)."""
     gpus = visible(hardware.inventory()) if gpus is None else gpus
     if not gpus:
-        return {"fits": False, "reason": "沒有偵測到 GPU（nvidia-smi 不存在或沒有回應）"}
+        hint = "CUDA_VISIBLE_DEVICES 沒有選到可辨認的 GPU" if os.environ.get("CUDA_VISIBLE_DEVICES") is not None \
+            else "nvidia-smi 不存在或沒有回應"
+        return {"fits": False, "reason": f"沒有偵測到 GPU（{hint}）"}
     tp = int(flag(m, "--tensor-parallel-size") or 1)
     if tp > len(gpus):
         return {"fits": False, "reason": f"--tensor-parallel-size {tp} 需要 {tp} 張 GPU，只偵測到 {len(gpus)} 張"}
@@ -98,7 +101,8 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     runtime = flag(m, "--dtype") or m.get("dtype") or "auto"
     run_bytes = stored if runtime == "auto" else DTYPE_BYTES.get(runtime, 2)
     if not cfg.get("quantization_config"):  # an already-quantized checkpoint loads at its stored size
-        weight_bytes = weight_bytes * (1 if m.get("quantization") == "fp8" else run_bytes) // stored
+        quant = flag(m, "--quantization") or m.get("quantization")  # vllm_args wins, as on the server
+        weight_bytes = weight_bytes * (1 if quant == "fp8" else run_bytes) // stored
     kv_bytes = 1 if (flag(m, "--kv-cache-dtype") or "auto").startswith("fp8") else run_bytes
     per_token = kv_per_token(cfg, kv_bytes)
     util = float(flag(m, "--gpu-memory-utilization") or 0.9)

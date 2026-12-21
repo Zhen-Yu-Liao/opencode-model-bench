@@ -71,7 +71,8 @@ class SandboxTests(unittest.TestCase):
                                           "        if os.fork() == 0:\n            time.sleep(5)\n            os._exit(0)\n"
                                           "        n += 1\nexcept OSError:\n    pass\nprint(n)")
             status, out, _ = sandbox.run(["fork.py"], timeout=3, cwd=w)
-        self.assertLess(int(out.split()[0] if out.split() else 0), 300)
+        self.assertEqual(status, "ok")  # an empty or killed run must not pass as "capped"
+        self.assertLess(int(out.split()[0]), 300)
 
     def test_timeout_and_errors(self):
         with sandbox.workdir() as w:
