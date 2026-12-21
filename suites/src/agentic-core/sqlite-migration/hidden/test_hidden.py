@@ -17,7 +17,7 @@ def migrate(db):
 def snapshot(db):
     with sqlite3.connect(db) as con:
         users = con.execute("SELECT id, name, email, lifetime_cents FROM users ORDER BY id").fetchall()
-        index = con.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_orders_user_status'").fetchone()
+        index = [r[2] for r in con.execute("PRAGMA index_info(idx_orders_user_status)")]  # indexed columns, in order
         orders = con.execute("SELECT * FROM orders ORDER BY id").fetchall()
     return users, index, orders
 
@@ -28,7 +28,7 @@ def test_migration_and_rerun(tmp_path):
     users, index, orders = snapshot(db)
     assert users == [(1, "Ada", "ada@example.com", 1250), (2, "Lin", "lin@example.com", 4999),
                      (3, "Noor", "noor@example.com", 2400), (4, "Ravi", "ravi@example.com", 0)]
-    assert index is not None and "user_id" in index[0] and "status" in index[0]
+    assert index == ["user_id", "status"]
     assert len(orders) == 7
     migrate(db)
     assert snapshot(db) == (users, index, orders)
