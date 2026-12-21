@@ -1,6 +1,6 @@
 import unittest
 
-from bench import answers, grade, ifeval_rules, packrows, scoring
+from bench import answers, grade, ifbench_rules, ifeval_rules, packrows, scoring
 
 YES = {
     "keywords:existence": ({"keywords": ["apple", "pear"]}, "An apple and a pear.", "Only an apple."),
@@ -89,6 +89,17 @@ class GraderTests(unittest.TestCase):
         self.assertIsNone(packrows.ifeval(lang))
         ok = {"key": 2, "prompt": "p", "instruction_id_list": ["punctuation:no_comma"], "kwargs": [{"x": None}]}
         self.assertEqual(packrows.ifeval(ok)["grader"]["checks"], [["punctuation:no_comma", {}]])
+
+    def test_ifbench_rows_and_grading(self):
+        row = {"key": "9", "prompt": "Say hi. Include keyword sky once.", "instruction_id_list": ["count:keywords_multiple"],
+               "kwargs": [{"keyword1": "sky", "N": None}]}
+        q = packrows.ifbench(row)
+        self.assertEqual((q["id"], q["category"]), ("ifbench-9", "count"))
+        self.assertEqual(q["grader"]["kwargs"], [{"keyword1": "sky"}])
+        verdict = grade.score(q["grader"], "hi sky")
+        if ifbench_rules.registry() is None:  # without the official checkers the answer is left unscored
+            self.assertIsNone(verdict)
+        self.assertFalse(grade.score(q["grader"], "   ") or False)
 
     def test_huge_exponents_are_refused_fast(self):
         for text in ("Answer: 1e1000000000", "Answer: 1E-999999999", "Answer: " + "9" * 5000):

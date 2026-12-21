@@ -21,6 +21,8 @@ SPECS = {
                  "MIT; gated", packrows.hle, 150),
     "ifeval": ("google/IFEval", "44e38fe4c27c8b499a575c6186fae6bb41b4c592", "ifeval_input_data.jsonl",
                "Apache-2.0", packrows.ifeval, None),
+    # IFBench (allenai/IFBench) as packaged by NVIDIA on PyPI; the wheel carries the test set and the checkers.
+    "ifbench": ("pip:nvidia-ifbench", "26.3", "ifbench/data/IFBench_test.jsonl", "Apache-2.0", packrows.ifbench, None),
     "livecodebench-v6": ("livecodebench/code_generation_lite", "0fe84c3912ea0c4d4a78037083943e8f0c4dd505",
                          "test6.jsonl", "CC (see the dataset card)", packrows.livecodebench, 100),
 }
@@ -48,6 +50,12 @@ def read_rows(path):
 
 
 def download(repo, revision, filename):
+    if repo.startswith("pip:"):  # a data file inside an installed, pinned package
+        from importlib import metadata
+        dist = metadata.distribution(repo[4:])
+        if dist.version != revision:
+            raise SystemExit(f"{repo[4:]} {revision} is needed, found {dist.version}: pip install {repo[4:]}=={revision}")
+        return dist.locate_file(filename)
     from huggingface_hub import hf_hub_download  # preinstalled on Colab
     return hf_hub_download(repo, filename, repo_type="dataset", revision=revision,
                            token=os.environ.get("HF_TOKEN") or None)
@@ -72,7 +80,7 @@ def build(name, out, take=None, seed=42, rows=None):
     keep = {q["grader"]["tests"] for q in picked if "tests" in q["grader"]}
     folder = Path(out) / name / "v1"
     packs.write_pack(folder, name, "v1", picked, {k: v for k, v in assets.items() if k in keep},
-                     license=license_, source=f"https://huggingface.co/datasets/{repo}", revision=revision,
+                     license=license_, source=repo if repo.startswith("pip:") else f"https://huggingface.co/datasets/{repo}", revision=revision,
                      file=filename, seed=seed, skipped_rows=skipped, available=len(questions))
     print(f"{folder}: {len(picked)} of {len(questions)} questions ({skipped} rows skipped)")
     return folder

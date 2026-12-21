@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import agent, agentpack, data, eval as bench_eval, packs, sandbox  # noqa: E402
+from bench import agent, agentpack, data, eval as bench_eval, ocagent, packs, relay, sandbox, scoring  # noqa: E402
 
 FIX = """cat > fix.py <<'EOF'
 s = open('inventory.py').read()
@@ -20,10 +20,13 @@ s = s.replace('        self.items[sku] = (count - qty, cost)',
 open('inventory.py', 'w').write(s)
 EOF
 python fix.py && python -m pytest -q -p no:cacheprovider test_inventory.py"""
+SANDBOX = os.geteuid() == 0 and sandbox.probe() == []  # agent tasks run only as root
+OPENCODE = ocagent.setup_problem({"engine": "endpoint"}) is None
+REAL = unittest.skipUnless(SANDBOX and OPENCODE, "needs the sandbox and OpenCode (set BENCH_OPENCODE)")
 
 
-def bash(cmd):
-    return f"I will run this.\n```bash\n{cmd}\n```"
+def shell(cmd):
+    return {"tool": "shell", "args": {"command": cmd, "description": "run a command"}}
 
 
 def scripted(steps):
@@ -46,32 +49,47 @@ class AgentTests(unittest.TestCase):
             self.assertEqual((folder / "questions.jsonl").read_text(),
                              (data.ROOT / "suites/packs/agentic-core/v2/questions.jsonl").read_text())
 
-    @unittest.skipUnless(os.geteuid() == 0 and sandbox.probe() == [], "agent tasks need root and the sandbox")
-    def test_episode_solves_and_fails(self):
+    @REAL
+    def test_opencode_episode_solves_and_fails(self):
         qs = packs.questions({"suites": [{"repo": "suites/packs/agentic-core/v2", "categories": ["debugging"]}]})
         q = next(iter(qs.values()))
-        good = scripted(["no code block here", bash("ls"), bash(FIX), bash(f"echo {agent.SUBMIT}")])
-        lazy = scripted([bash("cat inventory.py"), bash(f"echo {agent.SUBMIT}")])
-        cheat = scripted([bash("printf 'def test_x():\\n    pass\\n' > test_hidden.py"), bash(f"echo {agent.SUBMIT}")])
-        plant = scripted([bash("ln -s /root/.planted-by-agent test_hidden.py"), bash(f"echo {agent.SUBMIT}")])
+        good = scripted([shell("ls"), shell(FIX), "Fixed and tested."])
+        lazy = scripted(["I read the task and stopped."])
+        cheat = scripted([shell("printf 'def test_x():\\n    pass\\n' > test_hidden.py"), "Done."])
+        plant = scripted([shell("ln -s /root/.planted-by-agent test_hidden.py"), "Done."])
         with FakeModel(good) as a, FakeModel(lazy) as b, FakeModel(cheat) as c, FakeModel(plant) as d:
             runs = [agent.solve({"id": "m", "base_url": f.url, "served_name": "fake"}, q, 120) for f in (a, b, c, d)]
-        self.assertTrue(runs[0]["agent_passed"], runs[0]["check_output"])
-        self.assertEqual(runs[0]["steps"], 4)
-        self.assertEqual(runs[0]["transcript"][0]["command"], None)
-        self.assertEqual(runs[0]["transcript"][2]["status"], "ok")
+        self.assertTrue(runs[0]["agent_passed"], runs[0]["check_output"] + runs[0]["stderr"])
+        self.assertEqual((runs[0]["status"], runs[0]["requests"]), ("ok", 3))
+        self.assertNotIn("question", [t["function"]["name"] for t in a.requests[0]["tools"]])
         self.assertFalse(runs[1]["agent_passed"])
         self.assertFalse(runs[2]["agent_passed"])  # hidden files overwrite whatever the agent wrote
         self.assertFalse(runs[3]["agent_passed"])
         self.assertFalse(Path("/root/.planted-by-agent").exists())  # a planted symlink is not followed
 
+    def test_setup_failures_are_not_model_failures(self):
+        q = {"grader": {"kind": "agent"}}
+        vllm = agent.solve({"engine": "vllm", "served_name": "x"}, q, 10) if SANDBOX else {"status": "setup_error"}
+        self.assertEqual(vllm["status"], "setup_error")
+        original = os.environ.get("BENCH_OPENCODE")
+        os.environ["BENCH_OPENCODE"] = "/nonexistent/opencode"
+        try:
+            self.assertIn("not installed", ocagent.setup_problem({"engine": "endpoint"}))
+        finally:
+            os.environ.pop("BENCH_OPENCODE") if original is None else os.environ.update(BENCH_OPENCODE=original)
+        self.assertIsNone(scoring.judge(q, {"status": "setup_error", "agent_passed": False}))
+        body = relay.request_body({"served_name": "m", "sampling": {"temperature": 0.6}, "max_tokens": 900},
+                                  {"model": "x", "temperature": 0, "max_completion_tokens": 32000})
+        self.assertEqual(body, {"model": "m", "temperature": 0.6, "max_tokens": 900})
+        self.assertEqual(agent.VERSION, packs.AGENT_HARNESS)
+
     def test_files_cannot_escape_the_workspace(self):
         with tempfile.TemporaryDirectory() as t, self.assertRaises(ValueError):
             agent.write_tree(t, {"../outside.txt": "x"})
 
-    @unittest.skipUnless(os.geteuid() == 0 and sandbox.probe() == [], "agent tasks need root and the sandbox")
+    @REAL
     def test_agent_run_end_to_end_with_dashboard(self):
-        steps = scripted([bash("echo '{}' > report.json"), bash(f"echo {agent.SUBMIT}")])
+        steps = scripted([shell("echo '{}' > report.json"), "Done."])
         with tempfile.TemporaryDirectory() as t, FakeModel(steps) as fake:
             args = pack_config(t, fake.url, [{"repo": "suites/packs/agentic-core/v2"}, {"repo": "suites/packs/smoke/v1"}])
             self.assertEqual(bench_eval.main(["run", *args]), 0)

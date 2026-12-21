@@ -25,14 +25,20 @@ SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
 SCRATCH = ("/tmp", "/dev/shm")  # replaced by fresh empty tmpfs inside, so a home there hides nothing
 
 
-def prefix(paths=PROTECTED):
+# Bring up the loopback device of the new network namespace (it starts down), for a local model bridge.
+LOOPBACK = ("import fcntl, socket, struct; s = socket.socket(); f = struct.unpack('16sH14s', fcntl.ioctl(s, 0x8913, "
+            "struct.pack('16sH14s', b'lo', 0, b'')))[1]; fcntl.ioctl(s, 0x8914, struct.pack('16sH14s', b'lo', f | 1, b''))")
+
+
+def prefix(paths=PROTECTED, loopback=False):
     """New network, mount and PID namespaces with the private folders hidden under empty tmpfs; as root the
     child then becomes uid nobody, without root it stays the caller inside an unprivileged user namespace, with no capabilities."""
     if shutil.which("unshare") is None:
         raise RuntimeError("Code grading needs util-linux unshare for network isolation")
+    up = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(LOOPBACK)} || exit 97; " if loopback else ""  # no bridge without lo
     hide = [p for p in dict.fromkeys(paths) if p and p != "/" and not sys.executable.startswith(p.rstrip("/") + "/")]
     mask = " ".join(shlex.quote(p) for p in hide)
-    script = (f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=000 tmpfs "$d" 2>/dev/null; done; '
+    script = (up + f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=000 tmpfs "$d" 2>/dev/null; done; '
               f'for d in {" ".join(SCRATCH)}; do [ -d "$d" ] && mount -t tmpfs -o size={SCRATCH_MB}m,mode=1777 tmpfs "$d" '
               '2>/dev/null; done; exec "$@"')
     if os.geteuid() != 0:  # a user namespace masks too; dropping every capability makes the mode-000 masks bite
@@ -44,31 +50,40 @@ def prefix(paths=PROTECTED):
             "sh", "-c", script, "sandbox", *drop]
 
 
-def limits(cpu_s, memory_mb):
+def limits(cpu_s, memory_mb, data_mb=None, cap=None):
     def apply():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
-        resource.setrlimit(resource.RLIMIT_AS, (memory_mb << 20, memory_mb << 20))
+        if memory_mb:  # None for runtimes that reserve large virtual address space (the OpenCode binary)
+            resource.setrlimit(resource.RLIMIT_AS, (memory_mb << 20, memory_mb << 20))
+        if data_mb:  # caps heap per process but not PROT_NONE reservations, so OpenCode still starts
+            resource.setrlimit(resource.RLIMIT_DATA, (data_mb << 20, data_mb << 20))
         resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         if os.geteuid() == 0:  # the child becomes uid nobody, so this caps a fork bomb without touching the caller
             resource.setrlimit(resource.RLIMIT_NPROC, (256, 256))
+        if cap is not None:  # a total memory cap for the whole tree, before any namespace is made
+            cap.join()
         os.setsid()
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, hide=PROTECTED):
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False, data_mb=None, cap=None, hide=PROTECTED):
     """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
-    cmd = [*prefix(hide), "bash", "-c", args] if shell else [*prefix(hide), sys.executable, "-I", *args]
+    base = prefix(hide, loopback=loopback)
+    cmd = [*base, "bash", "-c", args] if shell else [*base, sys.executable, "-I", *args]
     path = ":".join(dict.fromkeys([os.path.dirname(sys.executable), "/usr/local/bin", "/usr/bin", "/bin"]))
     env = {"PATH": path, "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8",
-           "PYTHONDONTWRITEBYTECODE": "1"}
+           "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,  # nosemgrep
-                             preexec_fn=limits(int(timeout) + 1, memory_mb))
+                             preexec_fn=limits(int(timeout) + 1, memory_mb, data_mb, cap))
         try:
             p.communicate(stdin.encode(), timeout=timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)  # the whole session, including the namespace's init process
+            try:  # limits() made the child a session leader, so this is the whole session
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:  # it ended on its own in the meantime
+                pass
             p.communicate()
             return "timeout", tail(out), tail(err)
         status = "ok" if p.returncode == 0 else "error"

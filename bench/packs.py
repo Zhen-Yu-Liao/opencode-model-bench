@@ -7,7 +7,8 @@ from pathlib import Path
 
 from . import data
 
-GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "code", "agent"}
+AGENT_HARNESS = "opencode-2.5.1"  # a new harness version re-runs the agent tasks, nothing else
+GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent"}
 
 
 def root_of(cfg):
@@ -62,7 +63,8 @@ def prompt_key(q):
     g = q["grader"]
     if g["kind"] != "agent":
         return data.digest(q["prompt"])
-    return data.digest([q["prompt"], g["files_sha256"], g.get("checks"), g.get("remote"), g.get("max_steps", 30)])
+    return data.digest([q["prompt"], g["files_sha256"], g.get("checks"), g.get("remote"), g.get("max_steps", 30),
+                        AGENT_HARNESS])
 
 
 def questions(cfg):

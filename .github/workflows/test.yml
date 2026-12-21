@@ -11,6 +11,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install pytest  # agent tasks check their work with pytest, as on Colab
+      # The pinned OpenCode binary (hash-checked), so the agent tests run the real harness.
+      - run: sudo -E env "PATH=$PATH" python -c "from bench import ocagent; print(ocagent.install())"
       # Code grading runs as root in Colab (namespaces, uid nobody); run the tests the same way.
-      - run: sudo -E env "PATH=$PATH" python -m unittest discover -s tests -v
+      - run: sudo -E env "PATH=$PATH" BENCH_OPENCODE=/opt/opencode/opencode python -m unittest discover -s tests -v
       - run: python -m bench demo --out runs/ci
