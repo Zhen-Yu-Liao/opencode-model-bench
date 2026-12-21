@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -119,6 +120,28 @@ class EvalTests(unittest.TestCase):
         with FakeModel({}, drop=True) as fake:
             r = direct.chat({"id": "m", "base_url": fake.url, "served_name": "fake"}, "hi", 10)
         self.assertEqual((r["status"], r["error"]), ("infra_error", "incomplete stream"))
+
+    def test_second_review_fixes(self):
+        with FakeModel({}, heartbeat=2.0) as fake:  # heartbeats must not keep a request past its deadline
+            r = direct.chat({"id": "m", "base_url": fake.url, "served_name": "fake"}, "hi", 0.3)
+        self.assertEqual(r["status"], "timeout")
+        self.assertLess(r["total_s"], 1.5)
+        with FakeModel({"q": "<think>literal</think>"}) as fake:  # the server parsed reasoning already
+            r = direct.chat({"id": "m", "base_url": fake.url, "served_name": "fake"}, "q", 10)
+        self.assertEqual((r["answer"], r["reasoning"]), ("<think>literal</think>", "thinking..."))
+        m = {"engine": "endpoint", "served_name": "x", "base_url_env": "BENCH_TEST_URL", "id": "m"}
+        with unittest.mock.patch.dict("os.environ", {"BENCH_TEST_URL": "https://a.example/v1"}):
+            first = modelcfg.answer_settings(m)
+        with unittest.mock.patch.dict("os.environ", {"BENCH_TEST_URL": "https://b.example/v1"}):
+            self.assertNotEqual(first, modelcfg.answer_settings(m))
+        with tempfile.TemporaryDirectory() as tmp:  # repeats beyond the current count are not reported
+            folder = Path(tmp, "results/m_g_v1")
+            data.save(folder / "model.json", {})
+            q = {"uid": "u", "prompt_sha256": "p", "repeats": 1, "grader": {"kind": "exact", "value": "4"}}
+            for rep, ans in [(0, "4"), (1, "5")]:
+                data.save(folder / f"attempts/u__r{rep}.json", {"uid": "u", "repeat": rep, "prompt_sha256": "p",
+                                                                 "status": "ok", "answer": ans})
+            self.assertEqual([r["correct"] for r in scoring.collect(tmp, {"u": q})], [True])
 
 
 if __name__ == "__main__":

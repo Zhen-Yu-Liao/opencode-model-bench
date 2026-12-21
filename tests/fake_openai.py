@@ -6,8 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class FakeModel:
-    def __init__(self, answers, name="fake", fail=False, delay=0.0, drop=False):
+    def __init__(self, answers, name="fake", fail=False, delay=0.0, drop=False, heartbeat=0.0):
         self.answers, self.name, self.fail, self.delay, self.drop = answers, name, fail, delay, drop
+        self.heartbeat = heartbeat  # seconds of SSE comment lines before any data
         self.requests, self.active, self.peak = [], 0, 0
         self.lock = threading.Lock()
         fake = self
@@ -39,6 +40,10 @@ class FakeModel:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
                     self.end_headers()
+                    for _ in range(int(fake.heartbeat / 0.02)):
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                        time.sleep(0.02)
                     chunks = [{"choices": [{"delta": {"reasoning_content": "thinking..."}}]},
                               {"choices": [{"delta": {"content": answer}}]},
                               {"choices": [{"delta": {}, "finish_reason": "stop"}]},
@@ -47,6 +52,8 @@ class FakeModel:
                         self.wfile.write(b"data: " + json.dumps(c).encode() + b"\n\n")
                     if not fake.drop:
                         self.wfile.write(b"data: [DONE]\n\n")
+                except BrokenPipeError:  # the client gave up (a timeout test)
+                    pass
                 finally:
                     with fake.lock:
                         fake.active -= 1
