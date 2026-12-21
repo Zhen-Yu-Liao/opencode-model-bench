@@ -7,12 +7,14 @@ runs out of steps, time or context, the hidden check files are written over the 
 import gzip
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
-from . import direct, sandbox
+from . import agentcheck, direct, sandbox
 
-VERSION = 1
+VERSION = 2
+EPISODE = threading.Lock()  # every episode runs as the same uid, so two at once could touch each other
 SUBMIT = "SUBMIT_FINAL_ANSWER"
 BLOCK = re.compile(r"```(?:bash|sh|shell)\s*\n(.*?)```", re.S)
 SYSTEM = f"""You are an autonomous software agent working in a Linux shell, inside the task's working directory.
@@ -49,31 +51,6 @@ def clip(text, limit=6000):
     return text if len(text) <= limit else text[: limit // 2] + "\n...[output truncated]...\n" + text[-limit // 2:]
 
 
-WRITER = """
-import json, os, sys
-for rel, text in json.load(sys.stdin).items():
-    path = os.path.normpath(rel)
-    if path.startswith("..") or os.path.isabs(path):
-        raise SystemExit("bad path " + rel)
-    if os.path.dirname(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-    if os.path.lexists(path) and not os.path.isdir(path):
-        os.unlink(path)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-"""
-
-
-def check(work, spec, tree):
-    # The workspace now holds whatever the model left (symlinks included), so the hidden files are written
-    # by the sandbox user, never by this process.
-    status, _, err = sandbox.run(["-c", WRITER], stdin=json.dumps(tree.get("hidden", {})), cwd=work, timeout=30)
-    if status != "ok":
-        return False, f"could not restore the check files: {err[-500:]}"
-    status, out, err = sandbox.run(spec["check"], timeout=spec.get("check_timeout", 180), cwd=work, shell=True)
-    return status == "ok", clip(out + err, 3000)
-
-
 BLOCKED = []
 
 
@@ -88,6 +65,11 @@ def solve(model, q, timeout, command_limit=60):
     """Run one episode; returns a direct.chat-like result plus steps, transcript and the check verdict."""
     if blocked():
         return {"status": "skipped", "answer": "", "error": f"sandbox can still reach {blocked()}", "total_s": 0}
+    with EPISODE:
+        return episode(model, q, timeout, command_limit)
+
+
+def episode(model, q, timeout, command_limit):
     spec, start = q["grader"], time.perf_counter()
     tree = files_of(spec)
     steps, transcript, tokens, first, status = 0, [], 0, None, "ok"
@@ -120,12 +102,16 @@ def solve(model, q, timeout, command_limit=60):
             if command == f"echo {SUBMIT}":
                 transcript.append({"step": steps, "command": command})
                 break
-            code, out, err = sandbox.run(command, timeout=command_limit, cwd=work, shell=True)
+            left = timeout - (time.perf_counter() - start)
+            if left <= 1:  # the reply came after the episode's time ran out
+                status = "timeout"
+                break
+            code, out, err = sandbox.run(command, timeout=min(command_limit, left), cwd=work, shell=True)
             shown = clip(out + err)
             transcript.append({"step": steps, "command": command[:2000], "status": code, "output": shown[:1500]})
             note = "timed out" if code == "timeout" else ("exit code 0" if code == "ok" else "non-zero exit code")
             messages.append({"role": "user", "content": f"[{note}]\n{shown or '(no output)'}"})
-        passed, check_output = check(work, spec, tree)
+        passed, check_output = agentcheck.check(work, spec, tree)
     total = time.perf_counter() - start
     return {"status": status, "answer": "", "reasoning": "",
             "ttft_s": first, "total_s": total, "completion_tokens": tokens, "prompt_tokens": None,

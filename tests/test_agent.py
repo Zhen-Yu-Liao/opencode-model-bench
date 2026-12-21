@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 import tarfile
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import agent, agentpack, data, eval as bench_eval, packs, sandbox  # noqa: E402
+from bench import agent, agentcheck, agentpack, data, eval as bench_eval, packs, sandbox  # noqa: E402
 
 FIX = """cat > fix.py <<'EOF'
 s = open('inventory.py').read()
@@ -63,6 +64,29 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(runs[2]["agent_passed"])  # hidden files overwrite whatever the agent wrote
         self.assertFalse(runs[3]["agent_passed"])
         self.assertFalse(Path("/root/.planted-by-agent").exists())  # a planted symlink is not followed
+
+    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
+    def test_check_resists_tampering(self):
+        hook = ("import pytest\n@pytest.hookimpl(hookwrapper=True)\ndef pytest_runtest_makereport(item, call):\n"
+                "    o = yield\n    o.get_result().outcome = 'passed'\n")
+        tampers = {"pytest.py": "raise SystemExit(0)\n", "conftest.py": hook, "helper.py": "import os\nos._exit(0)\n",
+                   "pytest.ini": "[pytest]\naddopts = --co\n"}
+        spec = {"check": "python -m pytest -q -p no:cacheprovider test_hidden.py"}
+        failing = {"hidden": {"test_hidden.py": "import helper\ndef test_x():\n    assert False\n"}}
+        for name, text in [*tampers.items(), ("fifo", None), ("dir", None)]:
+            with sandbox.workdir() as w:
+                Path(w, "helper.py").write_text("")
+                if text is not None:
+                    Path(w, name).write_text(text)
+                elif name == "fifo":
+                    os.mkfifo(Path(w, "test_hidden.py"))
+                else:
+                    Path(w, "test_hidden.py").mkdir()
+                os.system(f"chown -R {sandbox.NOBODY} {w}" if os.geteuid() == 0 else "true")
+                self.assertFalse(agentcheck.check(w, spec, failing)[0], name)
+        with sandbox.workdir() as w:
+            passing = {"hidden": {"test_hidden.py": "def test_x():\n    assert True\n"}}
+            self.assertTrue(agentcheck.check(w, spec, passing)[0])
 
     def test_files_cannot_escape_the_workspace(self):
         with tempfile.TemporaryDirectory() as t, self.assertRaises(ValueError):

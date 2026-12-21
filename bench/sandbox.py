@@ -18,7 +18,8 @@ import tempfile
 from pathlib import Path
 
 NOBODY = 65534
-PROTECTED = ("/content/drive", "/root", str(Path.home()))
+REPO = str(Path(__file__).resolve().parents[1])  # holds the task sources, hidden checks included
+PROTECTED = ("/content/drive", "/root", str(Path.home()), REPO)
 SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
 
 
