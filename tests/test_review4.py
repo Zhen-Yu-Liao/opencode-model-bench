@@ -43,5 +43,12 @@ class FourthReview(unittest.TestCase):
         self.assertEqual(left, "")  # the PID namespace takes the setsid'd child down with it
 
 
+    def test_prompt_tag_cannot_confirm_a_guess(self):
+        from bench import dashstats, data
+        tag = dashstats.flat({"system_prompt": "You are a helpful assistant."})["system_prompt"]
+        self.assertNotEqual(tag, "#" + data.digest("You are a helpful assistant.")[:8])
+        self.assertEqual(tag, dashstats.flat({"system_prompt": "You are a helpful assistant."})["system_prompt"])
+
+
 if __name__ == "__main__":
     unittest.main()

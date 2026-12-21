@@ -1,12 +1,14 @@
 """Grade saved answers (never calls a model) and summarise them per model version and benchmark."""
 import csv
+import io
 import json
+import os
 import math
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import data, grade, lcb, sandbox
+from . import data, evaldash, grade, lcb, sandbox
 
 WRONG = {"truncated", "timeout", "request_error"}  # the model's fault: scored as incorrect
 COLUMNS = ["model", "model_version", "gpu", "folder", "uid", "benchmark", "category", "repeat", "status",
@@ -106,14 +108,20 @@ def summarize(rows):
     return {"summary": summary, "speed": timing}
 
 
-def report(store, qs, out, sample=None):
+def report(store, qs, out, sample=None, baseline=None):
+    """Write summary.json, attempts.csv and dashboard.html together: all are built first, then swapped in."""
     rows = collect(store, qs, sample)
     result = summarize(rows)
+    table = io.StringIO(newline="")
+    writer = csv.DictWriter(table, COLUMNS, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(r for r in rows if r["phase"] == "attempts")
+    files = {"summary.json": json.dumps(result, ensure_ascii=False, indent=2), "attempts.csv": table.getvalue(),
+             "dashboard.html": evaldash.page(Path(store), rows, result, baseline)}
     out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    with (out / "attempts.csv").open("w", encoding="utf-8", newline="") as dest:
-        writer = csv.DictWriter(dest, COLUMNS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(r for r in rows if r["phase"] == "attempts")
-    print(f"{out / 'summary.json'} ({len(rows)} answers)")
+    for name, text in files.items():
+        (out / f".{name}.new").write_text(text, encoding="utf-8", newline="")
+    for name in files:
+        os.replace(out / f".{name}.new", out / name)
+    print(f"{out / 'summary.json'} ({len(rows)} answers), {out / 'dashboard.html'}")
     return 0

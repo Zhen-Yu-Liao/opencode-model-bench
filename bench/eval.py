@@ -59,7 +59,7 @@ def main(argv=None):
     if a.cmd == "report":
         qs = packs.questions(cfg)
         with storelock.lock(store):
-            return scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs))
+            return scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
     if a.cmd == "plan":
         plan(cfg, store, write=False)
         return 0
@@ -73,7 +73,7 @@ def main(argv=None):
                     "served_name": m["served_name"]}
             with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
                 ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
-        scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs))
+        scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
     return 0 if ok else 2
 
 

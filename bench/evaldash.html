@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM 評測儀表板</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4; --surface-1: #ffffff; --border: #e3e3e0; --grid: #ececea;
+  --text-primary: #191919; --text-secondary: #666666; --neutral: #efefef;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --other: #9c9c9c;
+  --seq-0: #cce3fd; --seq-1: #0e3d7e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --neutral: #383838;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --other: #6f6f6f;
+    --seq-0: #1f2a38; --seq-1: #84b9f3;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif; }
+main { width: min(100%, 1180px); margin: auto; padding: clamp(12px, 3vw, 40px); }
+header h1 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -0.02em; margin: 0 0 4px; }
+header p, .note { color: var(--text-secondary); margin: 4px 0; }
+section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px;
+  padding: 18px; margin-top: 18px; }
+h2 { font-size: 1.15rem; margin: 0 0 4px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 180px; }
+th { font-size: 0.82rem; color: var(--text-secondary); font-weight: 600; }
+td small { color: var(--text-secondary); }
+.best { font-weight: 700; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; font-size: 0.85rem; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+svg .label { fill: var(--text-primary); font-size: 12px; }
+svg .grid { stroke: var(--grid); stroke-width: 1; }
+svg .axis { stroke: var(--border); stroke-width: 1; }
+svg [data-tip] { cursor: default; }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.15); white-space: pre-line; z-index: 9; }
+select { font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 7px; padding: 4px 6px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 18px; }
+.two section { margin-top: 0; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+<header>
+  <h1>LLM 評測儀表板</h1>
+  <p id="meta"></p>
+  <p class="note">正確率以已評分題目為分母；重複作答的題目先取平均。區間為 95% 信賴區間：各題組用 Wilson，整體與配對差用題目重抽（bootstrap）。不同 GPU、量化或併發設定下的速度不宜直接當成模型本身的速度。</p>
+</header>
+<div class="legend" id="legend"></div>
+
+<section><h2>總表</h2><p class="note">整體＝各題組正確率的平均（每個題組權重相同）。速度取自單併發抽樣題的中位數。</p>
+  <div class="scroll" id="table"></div></section>
+
+<section><h2>各題組正確率</h2><p class="note">點是正確率，橫線是 95% 信賴區間；區間重疊多時差距可能只是抽樣誤差。</p>
+  <div id="dots"></div></section>
+
+<div class="two" style="margin-top:18px">
+  <section><h2>品質與速度</h2><p class="note">連線的是沒有被其他設定同時在正確率與速度上勝過的組合（Pareto 前緣）。</p>
+    <div id="scatter"></div></section>
+  <section><h2>相對基準的同題差距</h2><p class="note" id="paired-note"></p>
+    <div id="paired"></div></section>
+</div>
+
+<section><h2>各類別正確率</h2><p class="note">顏色越深正確率越高；格子內是正確率與題數。</p>
+  <div class="scroll" id="heat"></div></section>
+
+<div class="two" style="margin-top:18px">
+  <section><h2>單題耗時分布</h2><p class="note">單併發抽樣題的完成時間累積分布；曲線越靠左越快。</p>
+    <div id="ecdf"></div></section>
+  <section><h2>作答結果組成</h2><p class="note">截斷、逾時與請求錯誤算答錯；連線或額度問題不計分。</p>
+    <div id="status"></div></section>
+</div>
+
+<section><h2>逐題對錯</h2><p class="note">每一格是一題，題目依各模型平均答對率由易到難排列；藍色答對、橘色答錯、灰色未計分，重複作答的題目以兩色之間的漸層表示平均。</p>
+  <label>題組 <select id="matrix-bench"></select></label>
+  <div class="scroll" id="matrix"></div></section>
+
+<section><h2>各版本的設定</h2><p class="note">只列會影響答案的設定；同一模型不同版本以不同的設定值區分。</p>
+  <div class="scroll" id="settings"></div></section>
+</main>
+<div class="tip" id="tip" hidden></div>
+</div>
+<script>const DATA = /*DATA*/;</script>
+<script>
+/*CODE*/
+</script>
+</body>
+</html>
