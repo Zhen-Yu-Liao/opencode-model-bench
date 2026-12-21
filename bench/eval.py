@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import data, evalrun, launch, modelcfg, packs, scoring, storage
+from . import data, evalrun, launch, modelcfg, packs, scoring, storage, storelock
 
 
 def config(path, overrides, only):
@@ -57,19 +57,23 @@ def main(argv=None):
     cfg = config(a.config, a.model, a.only)
     store = storage.root_for(Path(a.out), a.store)
     if a.cmd == "report":
-        return scoring.report(store, packs.questions(cfg), Path(a.out), cfg.get("baseline"))
-    qs, rows = plan(cfg, store, write=a.cmd == "run")
+        qs = packs.questions(cfg)
+        with storelock.lock(store):
+            return scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
     if a.cmd == "plan":
+        plan(cfg, store, write=False)
         return 0
-    ok = True
-    for i, (m, folder, n, _, _, _, _) in enumerate(rows, 1):
-        print(f"Model {i}/{len(rows)}: {m['id']} v{n}", flush=True)
-        concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
-        meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
-                "served_name": m["served_name"]}
-        with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
-            ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
-    scoring.report(store, qs, Path(a.out), cfg.get("baseline"))
+    with storelock.lock(store):  # version numbers and checkpoints have one writer at a time
+        qs, rows = plan(cfg, store, write=True)
+        ok = True
+        for i, (m, folder, n, _, _, _, _) in enumerate(rows, 1):
+            print(f"Model {i}/{len(rows)}: {m['id']} v{n}", flush=True)
+            concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
+            meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
+                    "served_name": m["served_name"]}
+            with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
+                ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
+        scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
     return 0 if ok else 2
 
 

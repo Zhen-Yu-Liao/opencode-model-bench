@@ -29,7 +29,7 @@ def labels(store, folders):
     for name in folders:
         path = store / "results" / name / "model.json"
         m = data.load(path) if path.exists() else {"id": name, "version": 0, "settings": {}}
-        gpu = name[len(m["id"]) + 1:].rsplit("_v", 1)[0]
+        gpu = m.get("gpu") or name.removeprefix(m["id"] + "_").rsplit("_v", 1)[0]
         info[name] = {"model": m["id"], "version": m["version"], "gpu": gpu, "settings": flat(m["settings"])}
     by_model = defaultdict(list)
     for name, i in info.items():
@@ -43,7 +43,7 @@ def labels(store, folders):
         for n in names:
             i = info[n]
             text = model + (f" v{i['version']}" if len({info[x]["version"] for x in names}) > 1 else "")
-            notes = [f"{k.split('.')[-1]}={i['settings'].get(k, '預設')}" for k in differ if k != "vllm_args"]
+            notes = [f"{k}={i['settings'].get(k, '預設')}" for k in differ if k.split(".")[0] != "vllm_args"]
             notes += [i["gpu"]] if gpus else []
             out[n] = {**i, "label": text + (f"（{', '.join(notes)}）" if notes else "")}
     return out
@@ -92,9 +92,15 @@ def benches_of(scores, folders):
 
 
 def overall(scores, folders):
-    by_bench = benches_of(scores, folders)
-    return [{"folder": f, "acc": macro(scores, f, by_bench),
-             "ci": bootstrap(lambda p, f=f: macro(scores, f, by_bench, p), by_bench, n=400)} for f in folders]
+    """Macro accuracy over every benchmark any folder was scored on; None for a folder missing one of them,
+    since an average over fewer benchmarks is not comparable. The interval resamples the folder's own questions."""
+    out = []
+    for f in folders:
+        own = {b: [u for u in uids if (f, u) in scores] for b, uids in benches_of(scores, folders).items()}
+        missing = sorted(b for b, uids in own.items() if not uids)
+        out.append({"folder": f, "acc": None if missing else macro(scores, f, own), "missing": missing,
+                    "ci": None if missing else bootstrap(lambda p, f=f, own=own: macro(scores, f, own, p), own, n=400)})
+    return out
 
 
 def paired(scores, folders, baseline):
@@ -128,10 +134,14 @@ def pareto(points):
     return front
 
 
-def matrix(scores, folders):
-    """Per benchmark: question ids and, per folder, its mean correctness or None if unscored."""
+def matrix(scores, folders, selected=()):
+    """Per benchmark: question ids (version/id) and, per folder, its mean correctness or None if unscored.
+    `selected` adds questions nobody was scored on, so they show as unscored rather than vanish."""
+    by_bench = defaultdict(set)
+    for u in [*selected, *(uid for f, uid in scores if f in folders)]:
+        by_bench[u.split("/")[0]].add(u)
     out = {}
-    for bench, uids in benches_of(scores, folders).items():
-        out[bench] = {"ids": [u.split("/", 2)[-1] for u in uids],
+    for bench, uids in sorted((b, sorted(u)) for b, u in by_bench.items()):
+        out[bench] = {"ids": [u.split("/", 1)[-1] for u in uids],
                       "cells": {f: [scores.get((f, u)) for u in uids] for f in folders}}
     return out

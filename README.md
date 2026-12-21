@@ -54,7 +54,9 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 
 - 評分用 `concurrency` 併發跑；另外抽 `speed_sample` 題用單併發量 TTFT、每題秒數與 tok/s。
 - 結果在 `<store>/results/<模型>_<GPU>_v<N>/`。會改變答案的設定（權重、revision、量化、dtype、採樣參數、生成上限、thinking、chat template、reasoning／tool parser、引擎版本、context 上限）變了就開新版本；GPU 不同就換資料夾；併發數、顯存比例、port、timeout、新增題目都接著做。改回舊設定會回到舊版本。
-- 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源。
+- 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源；讀不到（斷網）而 JSON 也沒寫採樣參數時直接停下，不會默默換成伺服器預設。
+- vLLM 模型沒寫 `revision`（或寫的是分支名）時，啟動前會查出該分支當下的 commit 並固定使用，所以 Hub 上的權重更新會開新版本；查不到就停下，請在 JSON 寫 commit hash。
+- 同一個 store 一次只能有一個 `run` 或 `report`（`results/.writer.lock`），第二個會直接停下並說明。
 - `plan` 只印出每個模型會接續、開始或開新版本，以及哪些欄位變了，不寫任何檔案。
 
 ### 報表：`dashboard.html`

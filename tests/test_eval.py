@@ -73,7 +73,7 @@ class EvalTests(unittest.TestCase):
 
     def test_generation_config_fills_unset_sampling(self):
         with tempfile.TemporaryDirectory() as t:
-            data.save(Path(t, "m.json"), {"hf_repo": "org/a", "sampling": {"top_p": 0.9}})
+            data.save(Path(t, "m.json"), {"hf_repo": "org/a", "revision": "a" * 40, "sampling": {"top_p": 0.9}})
             m = modelcfg.load("a", Path(t, "m.json"), fetch=lambda repo, rev: {"temperature": 0.7, "top_p": 1})
             self.assertEqual(m["sampling"], {"temperature": 0.7, "top_p": 0.9})
             self.assertEqual(m["sampling_source"], {"temperature": "generation_config", "top_p": "model_json"})

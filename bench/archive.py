@@ -10,7 +10,7 @@ def main():
     cli.add_argument("--dest", help="Optional .zip path; can be a trusted mounted Drive location")
     a = cli.parse_args()
     source = Path(a.run_dir).resolve()
-    if not any((source / name).exists() for name in ("summary.json", "run.json", "models")):
+    if not any((source / name).exists() for name in ("summary.json", "run.json", "models", "results")):
         cli.error("Expected a benchmark report directory, private store, or individual run directory")
     target = Path(a.dest).resolve() if a.dest else source.with_suffix(".zip")
     if target.suffix != ".zip" or target.is_relative_to(source):
