@@ -43,7 +43,7 @@ def private_tests(blob):
 def last_json(out):
     try:
         return json.loads(out.strip().splitlines()[-1])
-    except (IndexError, ValueError):
+    except (IndexError, ValueError, RecursionError):
         return object()  # never equal to an expected value
 
 
@@ -58,11 +58,16 @@ def strict_equal(a, b):
     return type(a) in (int, float) and type(b) in (int, float) and a == b or type(a) is type(b) and a == b
 
 
+def canon_int(s):
+    digits = s.lstrip("-").lstrip("0") or "0"
+    return ("-" if s.startswith("-") and digits != "0" else "") + digits
+
+
 def same_token(u, v):
     if u == v:
         return True
     if re.fullmatch(r"-?\d+", u) and re.fullmatch(r"-?\d+", v):
-        return int(u) == int(v)  # exact for integers of any size
+        return canon_int(u) == canon_int(v)  # exact for integers of any size, without int()'s digit limit
     try:
         x, y = float(u), float(v)
     except ValueError:

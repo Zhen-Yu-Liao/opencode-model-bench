@@ -1,8 +1,12 @@
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from bench import data, eval as bench_eval, fit
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_openai import FakeModel  # noqa: E402
+
+from bench import data, eval as bench_eval, evalrun, fit, launch, packs  # noqa: E402
 
 QWEN8B = {"num_hidden_layers": 36, "num_attention_heads": 32, "num_key_value_heads": 8, "head_dim": 128,
           "hidden_size": 4096, "max_position_embeddings": 40960}
@@ -34,6 +38,29 @@ class FitTests(unittest.TestCase):
         self.assertFalse(fit.plan(m, 10, 1, [], facts(1))["fits"])
         fp8 = fit.plan({**m, "vllm_args": ["--kv-cache-dtype", "fp8"]}, 3000, 64, A100, facts(16.4))
         self.assertGreater(fp8["kv_tokens"], big["kv_tokens"] * 1.9)
+
+    def test_second_review_fixes(self):
+        m = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384}
+        tp2 = fit.plan({**m, "vllm_args": ["--tensor-parallel-size", "2"]}, 3000, 8, A100, facts(16.4))
+        self.assertFalse(tp2["fits"])
+        self.assertFalse(fit.plan(m, 3000, 8, A100, facts(0))["fits"])
+        base = fit.plan(m, 3000, 8, A100, facts(16.4))
+        fp8_ckpt = lambda repo, rev: (int(8.2 * fit.GIB), {**QWEN8B, "quantization_config": {"quant_method": "fp8"}})
+        self.assertEqual(fit.plan({**m, "quantization": "fp8"}, 3000, 8, A100, fp8_ckpt)["weights_gib"], 8.2)
+        f32 = fit.plan({**m, "dtype": "float32"}, 3000, 8, A100, facts(16.4))
+        self.assertEqual(f32["weights_gib"], 32.8)
+        self.assertEqual(f32["kv_mib_per_1k_tokens"], base["kv_mib_per_1k_tokens"] * 2)
+        self.assertEqual(fit.weight_files([("consolidated.safetensors", 9), ("model-00001-of-00002.safetensors", 4),
+                                           ("model-00002-of-00002.safetensors", 5)]), [4, 5])
+        args = launch.vllm_args({"vllm_args": ["--max-num-seqs", "256", "--enforce-eager"]}, 4)
+        self.assertEqual(args, ["--max-num-seqs", "4", "--enforce-eager"])
+
+    def test_fitted_concurrency_caps_the_request_pool(self):
+        qs = {q["uid"]: q for q in packs.questions({"suites": [{"repo": "suites/packs/smoke/v1"}]}).values()}
+        with tempfile.TemporaryDirectory() as t, FakeModel({}, delay=0.05) as fake:
+            m = {"id": "m", "base_url": fake.url, "served_name": "fake", "concurrency": 8}
+            evalrun.run_model(Path(t), m, qs, {"speed_sample": 0, "timeout_s": 30}, {}, concurrency=1)
+        self.assertEqual(fake.peak, 1)
 
     def test_run_skips_a_model_that_cannot_be_checked(self):
         with tempfile.TemporaryDirectory() as t:

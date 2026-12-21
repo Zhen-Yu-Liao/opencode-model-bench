@@ -90,7 +90,7 @@ def main(argv=None):
         meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
                 "served_name": m["served_name"]}
         with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
-            ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
+            ok = evalrun.run_model(folder, live, qs, cfg, meta, concurrency) and ok
     scoring.report(store, qs, Path(a.out), cfg.get("baseline"))
     return 0 if ok else 2
 

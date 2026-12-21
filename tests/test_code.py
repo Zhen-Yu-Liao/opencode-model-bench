@@ -57,6 +57,9 @@ class SandboxTests(unittest.TestCase):
             Path(w, "tmp.py").write_text("open('/tmp/bench-escape-check', 'w').write('x')")
             status, out, _ = sandbox.run(["loud.py"], cwd=w)
             self.assertLessEqual(len(out), sandbox.OUTPUT_BYTES)
+            self.assertEqual(status, "error")  # past the 16 MB file limit the writer is killed
+            Path(w, "long.py").write_text("print('WRONG')\nprint(' ' * 2_000_000)\nprint(42)")
+            self.assertEqual(sandbox.run(["long.py"], cwd=w)[0], "output_limit")  # a cut stdout is never complete
             self.assertEqual(sandbox.run(["tmp.py"], cwd=w)[0], "ok")
         self.assertFalse(Path("/tmp/bench-escape-check").exists())
 
@@ -79,6 +82,9 @@ class SandboxTests(unittest.TestCase):
         self.assertFalse(lcb.same_output("1", "1\n2"))
         self.assertFalse(lcb.same_output("nan", "5"))
         self.assertFalse(lcb.same_output("12345678901234567891", "12345678901234567890"))
+        self.assertFalse(lcb.same_output("9" * 5000, "42"))  # beyond int()'s digit limit
+        self.assertTrue(lcb.same_output("0" + "9" * 5000, "9" * 5000))
+        self.assertFalse(lcb.strict_equal(lcb.last_json("[" * 100_000 + "]" * 100_000), []))
         self.assertFalse(lcb.strict_equal(True, 1))
         self.assertTrue(lcb.strict_equal([1, {"a": 2.0}], [1, {"a": 2}]))
 

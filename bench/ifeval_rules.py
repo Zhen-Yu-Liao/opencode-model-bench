@@ -66,7 +66,7 @@ def is_json(value):
     try:
         json.loads(value.removesuffix("```").strip())
         return True
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
 
 

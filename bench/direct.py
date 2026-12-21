@@ -58,10 +58,14 @@ def chat(model, prompt, timeout):
     try:
         with urlopen(req, timeout=timeout) as response:
             for raw in response:
+                if time.perf_counter() - start > timeout:  # heartbeats must not outlive the deadline
+                    return result("timeout", start, first, content, reasoning, finish, usage)
                 line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:") or line == "data: [DONE]":
+                if not line.startswith("data:") or line[5:].strip() == "[DONE]":
                     continue
                 event = json.loads(line[5:])
+                if not isinstance(event, dict) or event.get("error"):
+                    raise ValueError(str(event.get("error") if isinstance(event, dict) else event)[:200])
                 usage = event.get("usage") or usage
                 for choice in event.get("choices") or []:
                     delta = choice.get("delta") or {}
@@ -72,8 +76,6 @@ def chat(model, prompt, timeout):
                     reasoning.append(think)
                     content.append(text)
                     finish = choice.get("finish_reason") or finish
-                if time.perf_counter() - start > timeout:
-                    return result("timeout", start, first, content, reasoning, finish, usage)
     except HTTPError as exc:
         return {**result(classify(exc.code), start, first, content, reasoning, finish, usage),
                 "error": f"HTTP {exc.code}"}
@@ -90,13 +92,14 @@ def chat(model, prompt, timeout):
 
 
 def result(status, start, first, content, reasoning, finish, usage):
-    answer, inline = split_thinking("".join(content))
+    text, parsed = "".join(content), "".join(reasoning)
+    answer, inline = (text.strip(), "") if parsed else split_thinking(text)  # the server already split them
     status = "truncated" if status == "ok" and finish == "length" else status
     usage = usage or {}
     total = time.perf_counter() - start
     out_tokens = usage.get("completion_tokens")
     decode = total - first if first is not None else None
-    return {"status": status, "answer": answer, "reasoning": "".join(reasoning) + inline,
+    return {"status": status, "answer": answer, "reasoning": parsed + inline,
             "finish_reason": finish, "ttft_s": first, "total_s": total,
             "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": out_tokens,
             "output_tok_s": out_tokens / decode if out_tokens and decode else None}

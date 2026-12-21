@@ -61,7 +61,7 @@ def collect(store, qs):
             for f in sorted((folder / phase).glob("*.json")):
                 a = data.load(f)
                 q = qs.get(a["uid"])
-                if not q or q["prompt_sha256"] != a["prompt_sha256"]:
+                if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
                     continue
                 rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
     return rows
