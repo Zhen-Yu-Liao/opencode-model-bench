@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import data, eval as bench_eval, modelcfg, packs  # noqa: E402
+from bench import data, direct, eval as bench_eval, modelcfg, packs, scoring  # noqa: E402
 
 SMOKE = data.jsonl(data.ROOT / "suites/packs/smoke/v1/questions.jsonl")
 
@@ -101,6 +101,24 @@ class EvalTests(unittest.TestCase):
             (folder / "questions.jsonl").write_text("{}\n")
             with self.assertRaises(ValueError):
                 packs.load_pack(folder)
+
+    def test_review_fixes(self):
+        m = {"engine": "vllm", "vllm_args": ["--enforce-eager", "--kv-cache-dtype", "fp8"]}
+        self.assertEqual(modelcfg.answer_settings(m)["vllm_args"], ["--kv-cache-dtype", "fp8"])
+        for bad in ["http://localhost.example.com/v1", "https://user:pw@api.example.com/v1", "ftp://x/v1"]:
+            with self.assertRaises(ValueError):
+                direct.endpoint({"id": "m", "base_url": bad})
+        self.assertEqual(direct.endpoint({"id": "m", "base_url": "http://[::1]:8000/v1/"}), "http://[::1]:8000/v1")
+        rows = [{"folder": "f", "model": "m", "benchmark": "b", "uid": u, "phase": "attempts", "status": "ok",
+                 "correct": c} for u, c in [("q1", True)] * 4 + [("q2", False)]]
+        rows.append({"folder": "f", "phase": "speed", "status": "timeout", "ttft_s": 99, "total_s": 99,
+                     "output_tok_s": 1})
+        out = scoring.summarize(rows)
+        self.assertEqual((out["summary"][0]["accuracy"], out["summary"][0]["questions"]), (0.5, 2))
+        self.assertEqual(out["speed"], [])
+        with FakeModel({}, drop=True) as fake:
+            r = direct.chat({"id": "m", "base_url": fake.url, "served_name": "fake"}, "hi", 10)
+        self.assertEqual((r["status"], r["error"]), ("infra_error", "incomplete stream"))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repet
 SPEED_FLAGS = {"--max-num-seqs", "--gpu-memory-utilization", "--port", "--host", "--max-num-batched-tokens",
                "--enable-prefix-caching", "--no-enable-prefix-caching", "--swap-space", "--enforce-eager",
                "--tensor-parallel-size", "--disable-log-requests", "--disable-log-stats", "--block-size"}
+BOOLEAN_SPEED_FLAGS = {"--enable-prefix-caching", "--no-enable-prefix-caching", "--enforce-eager",
+                       "--disable-log-requests", "--disable-log-stats"}
 ANSWER_KEYS = ("engine", "hf_repo", "revision", "quantization", "dtype", "context", "sampling", "max_tokens",
                "chat_template_kwargs", "system_prompt", "reasoning_parser", "tool_parser", "engine_version")
 ALLOWED = set(ANSWER_KEYS) | {"served_name", "base_url", "base_url_env", "api_key_env", "vllm_args",
@@ -65,13 +67,14 @@ def answer_settings(m):
         if skip:
             skip = False
         elif name in SPEED_FLAGS:
-            skip = "=" not in arg
+            skip = "=" not in arg and name not in BOOLEAN_SPEED_FLAGS
         else:
             args.append(arg)
     if args:
         settings["vllm_args"] = args
     if m["engine"] == "endpoint":
         settings["served_name"] = m["served_name"]
+        settings["endpoint"] = m.get("base_url_env") or m.get("base_url")  # a different server is a different model
     return settings
 
 
