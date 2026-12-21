@@ -108,7 +108,10 @@ def version(store, m, write=True):
             ledger["versions"].append({"version": n, "fingerprint": key, "settings": settings})
             data.save(ledger_path, ledger)
     folder = Path(store) / "results" / f"{m['id']}_{gpu_label(m)}_v{n}"
+    owner = data.load(folder / "model.json") if (folder / "model.json").exists() else None
+    if owner and (owner["id"], owner.get("gpu", gpu_label(m))) != (m["id"], gpu_label(m)):
+        raise ValueError(f"{folder.name} already holds {owner['id']} on {owner.get('gpu')}; rename the model or GPU label")
     if write:
-        data.save(folder / "model.json", {"id": m["id"], "version": n, "fingerprint": key,
+        data.save(folder / "model.json", {"id": m["id"], "gpu": gpu_label(m), "version": n, "fingerprint": key,
                                           "settings": settings, "sampling_source": m["sampling_source"]})
     return folder, n, changed if key not in known else []
