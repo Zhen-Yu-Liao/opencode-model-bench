@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from . import packrows, packs
+from . import agentcheck, packrows, packs
 
 POLYGLOT = ("Aider-AI/polyglot-benchmark", "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f")
 POLYGLOT_PROMPT = """{instructions}
@@ -32,6 +32,8 @@ def tree(root):
 
 
 def question(qid, category, prompt, workspace, hidden, check, max_steps=30):
+    if not agentcheck.PYTEST.match(check):
+        raise ValueError(f"{qid}: check must start with 'python -m pytest' (its JUnit report decides the verdict)")
     raw = json.dumps({"workspace": workspace, "hidden": hidden}, sort_keys=True).encode()
     blob = gzip.compress(raw, mtime=0)
     rel = f"tasks/{packrows.safe_id(qid)}.json.gz"
@@ -41,10 +43,10 @@ def question(qid, category, prompt, workspace, hidden, check, max_steps=30):
     return {"id": packrows.safe_id(qid), "category": category, "prompt": prompt, "grader": grader}, {rel: blob}
 
 
-def from_dir(src, out, name=None, version="v1", license_="original tasks written for this repo"):
+def from_dir(src, out, name=None, version="v1", license_="original tasks written for this repo", take=None):
     src = Path(src)
     rows, assets = [], {}
-    for task in sorted(p for p in src.iterdir() if (p / "task.json").exists()):
+    for task in sorted(p for p in src.iterdir() if (p / "task.json").exists())[:take]:
         meta = json.loads((task / "task.json").read_text(encoding="utf-8"))
         q, files = question(task.name, meta["category"], (task / "prompt.md").read_text(encoding="utf-8").strip(),
                             tree(task / "workspace"), tree(task / "hidden"), meta["check"],
@@ -104,7 +106,7 @@ def main():
     cli.add_argument("--out", required=True)
     cli.add_argument("--take", type=int)
     a = cli.parse_args()
-    polyglot(a.out, take=a.take) if a.source == "polyglot" else from_dir(a.source, a.out)
+    polyglot(a.out, take=a.take) if a.source == "polyglot" else from_dir(a.source, a.out, take=a.take)
 
 
 if __name__ == "__main__":

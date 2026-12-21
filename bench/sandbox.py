@@ -1,7 +1,8 @@
 """Run model-written code as an unprivileged, network-less, resource-limited child process.
 
-As root the child also gets its own mount and PID namespaces: the private folders are covered by empty
-tmpfs mounts, /tmp and /dev/shm by small private ones, and the work folder is itself a size-limited tmpfs.
+The child gets its own network, mount and PID namespaces (a user namespace too without root): the private
+folders are covered by empty tmpfs mounts and /tmp and /dev/shm by small private ones; as root the work
+folder is itself a size-limited tmpfs and the child runs as uid nobody.
 If a mount is not allowed (some containers), probe() still decides whether anything private is reachable.
 
 Code grading refuses to run unless probe() shows the child cannot read the private folders
@@ -29,17 +30,20 @@ LOOPBACK = ("import fcntl, socket, struct; s = socket.socket(); f = struct.unpac
 
 
 def prefix(paths=PROTECTED, loopback=False):
-    """As root: new network and mount namespaces, private folders hidden under empty tmpfs, then uid nobody."""
+    """New network, mount and PID namespaces with the private folders hidden under empty tmpfs; as root the
+    child then becomes uid nobody, without root it stays the caller inside an unprivileged user namespace, with no capabilities."""
     if shutil.which("unshare") is None:
         raise RuntimeError("Code grading needs util-linux unshare for network isolation")
     up = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(LOOPBACK)} || exit 97; " if loopback else ""  # no bridge without lo
-    if os.geteuid() != 0:
-        return ["unshare", "-rn", "--", "sh", "-c", up + 'exec "$@"', "sandbox"] if up else ["unshare", "-rn", "--"]
     hide = [p for p in dict.fromkeys(paths) if p and p != "/" and not sys.executable.startswith(p.rstrip("/") + "/")]
     mask = " ".join(shlex.quote(p) for p in hide)
-    script = (up + f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=700 tmpfs "$d" 2>/dev/null; done; '
+    script = (up + f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=000 tmpfs "$d" 2>/dev/null; done; '
               f'for d in /tmp /dev/shm; do [ -d "$d" ] && mount -t tmpfs -o size={SCRATCH_MB}m,mode=1777 tmpfs "$d" '
               '2>/dev/null; done; exec "$@"')
+    if os.geteuid() != 0:  # a user namespace masks too; dropping every capability makes the mode-000 masks bite
+        caps = ["setpriv", "--bounding-set=-all", "--inh-caps=-all", "--no-new-privs", "--"]
+        return ["unshare", "-rnm", "--fork", "--pid", "--propagation", "private",
+                "sh", "-c", script, "sandbox", *caps]
     drop = ["setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups", "--"]
     return ["unshare", "-nm", "--fork", "--pid", "--propagation", "private",
             "sh", "-c", script, "sandbox", *drop]
@@ -109,13 +113,13 @@ print(",".join(bad))
 
 def probe(paths=PROTECTED):
     """Return the list of private paths (or "network") the sandbox can still reach; [] means safe."""
-    with workdir() as work:
-        script = Path(work) / "probe.py"
-        script.write_text(PROBE, encoding="utf-8")
-        try:
+    try:  # no unshare or mount, or no temp folder: report it, never abort the report
+        with workdir() as work:
+            script = Path(work) / "probe.py"
+            script.write_text(PROBE, encoding="utf-8")
             status, out, err = run([str(script), *[p for p in paths if p]], timeout=10, cwd=work)
-        except (RuntimeError, OSError) as exc:  # no unshare, for example: report it, never abort the report
-            return [f"probe failed: {exc}"]
+    except (RuntimeError, OSError) as exc:
+        return [f"probe failed: {exc}"]
     if status != "ok":
         return [f"probe failed: {status} {err.strip()[-200:]}"]
     return [x for x in out.strip().split(",") if x]
@@ -126,7 +130,7 @@ class workdir:
 
     def __enter__(self):
         root = os.geteuid() == 0
-        base = "/var/tmp" if root and os.path.isdir("/var/tmp") else None  # /tmp is replaced inside the sandbox
+        base = "/var/tmp" if os.path.isdir("/var/tmp") else None  # /tmp is replaced inside the sandbox
         self.path, self.mounted = tempfile.mkdtemp(prefix="bench-sandbox-", dir=base), False
         if root:
             opts = f"size={WORK_MB}m,mode=700,uid={NOBODY},gid={NOBODY}"

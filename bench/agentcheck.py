@@ -39,7 +39,7 @@ for rel, text in json.load(sys.stdin).items():
 """
 # The workspace may hold a pytest.py, conftest.py or pytest.ini written by the model: run the installed pytest
 # in isolated mode with no conftest or config file, and trust only its JUnit report, not the exit code.
-PYTEST = re.compile(r"^python3? -m pytest\b")
+PYTEST = re.compile(r"^(python3?) -m pytest\b")
 
 
 def verdict(path):
@@ -64,7 +64,9 @@ def check(work, spec, tree):
     if status != "ok":
         return False, f"could not restore the check files: {err[-500:]}"
     report = f".check-{secrets.token_hex(8)}.xml"
-    command, n = PYTEST.subn(f"python -I -m pytest --noconftest -c /dev/null --rootdir=. --junitxml={report}",
+    command, n = PYTEST.subn(rf"\1 -I -m pytest --noconftest -c /dev/null --rootdir=. --junitxml={report}",
                              spec["check"])
+    if n == 0:  # only a pytest run leaves a report we can trust; an exit code alone is the model's to fake
+        return False, "check command must start with 'python -m pytest'"
     status, out, err = sandbox.run(command, timeout=spec.get("check_timeout", 180), cwd=work, shell=True)
-    return status == "ok" and (n == 0 or verdict(Path(work, report))), clip(out + err)
+    return status == "ok" and verdict(Path(work, report)), clip(out + err)

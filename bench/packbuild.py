@@ -72,6 +72,8 @@ def build(name, out, take=None, seed=42, rows=None):
             continue
         if isinstance(made, tuple):
             made, files = made
+            if assets.keys() & files.keys():  # two ids that sanitize alike would share test data
+                raise ValueError(f"{name}: test file {sorted(assets.keys() & files.keys())[0]} is used twice")
             assets.update(files)
         questions.append(made)
     picked = packs.select(questions, {"take": default_take if take is None else take, "seed": seed})

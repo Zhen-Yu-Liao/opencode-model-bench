@@ -37,6 +37,7 @@ ROWS = [lcb_row("add", "medium", FUNC, "add"), lcb_row("sum", "hard", STDIN), lc
 
 
 SANDBOX = sandbox.probe() == []
+HOME_PLANT = str(Path.home() / ".planted")
 NEEDS = unittest.skipUnless(SANDBOX, "sandbox unavailable here (needs root, or unprivileged user namespaces)")
 
 
@@ -71,7 +72,8 @@ class SandboxTests(unittest.TestCase):
                                           "        if os.fork() == 0:\n            time.sleep(5)\n            os._exit(0)\n"
                                           "        n += 1\nexcept OSError:\n    pass\nprint(n)")
             status, out, _ = sandbox.run(["fork.py"], timeout=3, cwd=w)
-        self.assertLess(int(out.split()[0] if out.split() else 0), 300)
+        self.assertEqual(status, "ok")  # an empty or killed run must not pass as "capped"
+        self.assertLess(int(out.split()[0]), 300)
 
     def test_timeout_and_errors(self):
         with sandbox.workdir() as w:
@@ -116,9 +118,9 @@ class CodePackTests(unittest.TestCase):
             self.assertTrue(lcb.grade(stdin, SUM)["passed"])
             net = "```python\nimport socket\nsocket.create_connection(('1.1.1.1', 53), 2)\nprint(6)\n```"
             self.assertFalse(lcb.grade(stdin, net)["passed"])
-            plant = ADD.replace("return a + b", "__import__('os').symlink('/root/.planted', 'args1.txt') or a + b")
+            plant = ADD.replace("return a + b", f"__import__('os').symlink({HOME_PLANT!r}, 'args1.txt') or a + b")
             self.assertFalse(lcb.grade(spec, plant)["passed"])
-            self.assertFalse(Path("/root/.planted").exists())
+            self.assertFalse(Path(HOME_PLANT).exists())
 
             answers = {qs["add"]["prompt"]: ADD, qs["sum"]["prompt"]: "```python\nprint(0)\n```"}
             store, out = Path(t, "store"), Path(t, "out")

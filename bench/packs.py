@@ -73,6 +73,8 @@ def questions(cfg):
         meta, rows = load_pack(folder)
         for q in select(rows, spec):
             uid = f"{meta['name']}/{meta['version']}/{q['id']}"
+            if "__" in uid or uid.count("/") != 2:  # attempt files join the parts with "__"
+                raise ValueError(f"{uid}: pack names, versions and ids may not contain '/' or '__'")
             for key in ("tests", "files"):  # assets of code and agent questions
                 if key in q["grader"]:
                     q = {**q, "grader": {**q["grader"], f"{key}_path": str(folder / q["grader"][key])}}

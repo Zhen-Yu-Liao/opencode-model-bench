@@ -43,12 +43,14 @@ def clip(text, limit=6000):
 
 
 BLOCKED = []
+PROBE_LOCK = threading.Lock()
 
 
 def blocked():
     """Probe the sandbox once per process; non-empty means agent tasks must not run here."""
-    if not BLOCKED:
-        BLOCKED.append(", ".join(sandbox.probe()))
+    with PROBE_LOCK:  # two first episodes must not both probe
+        if not BLOCKED:
+            BLOCKED.append(", ".join(sandbox.probe()))
     return BLOCKED[0]
 
 
