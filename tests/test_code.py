@@ -37,6 +37,7 @@ ROWS = [lcb_row("add", "medium", FUNC, "add"), lcb_row("sum", "hard", STDIN), lc
 
 
 SANDBOX = sandbox.probe() == []
+HOME_PLANT = str(Path.home() / ".planted")
 NEEDS = unittest.skipUnless(SANDBOX, "sandbox unavailable here (needs root, or unprivileged user namespaces)")
 
 
@@ -117,9 +118,9 @@ class CodePackTests(unittest.TestCase):
             self.assertTrue(lcb.grade(stdin, SUM)["passed"])
             net = "```python\nimport socket\nsocket.create_connection(('1.1.1.1', 53), 2)\nprint(6)\n```"
             self.assertFalse(lcb.grade(stdin, net)["passed"])
-            plant = ADD.replace("return a + b", "__import__('os').symlink('/root/.planted', 'args1.txt') or a + b")
+            plant = ADD.replace("return a + b", f"__import__('os').symlink({HOME_PLANT!r}, 'args1.txt') or a + b")
             self.assertFalse(lcb.grade(spec, plant)["passed"])
-            self.assertFalse(Path("/root/.planted").exists())
+            self.assertFalse(Path(HOME_PLANT).exists())
 
             answers = {qs["add"]["prompt"]: ADD, qs["sum"]["prompt"]: "```python\nprint(0)\n```"}
             store, out = Path(t, "store"), Path(t, "out")
