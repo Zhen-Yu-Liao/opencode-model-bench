@@ -1,0 +1,8 @@
+{
+  "hf_repo": "Qwen/Qwen3-8B",
+  "context": 32768,
+  "max_tokens": 16384,
+  "chat_template_kwargs": {"enable_thinking": true},
+  "reasoning_parser": "qwen3",
+  "notes": "Sampling comes from the model's generation_config.json unless set here under sampling."
+}

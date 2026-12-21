@@ -1,0 +1,14 @@
+{
+  "suite_root": "/content/drive/MyDrive/LLMBench/suites",
+  "suites": [
+    {"repo": "suites/packs/smoke/v1"}
+  ],
+  "models": {
+    "model-a": "models/example-vllm.json",
+    "model-b": "models/example-endpoint.json"
+  },
+  "concurrency": 16,
+  "speed_sample": 20,
+  "timeout_s": 1800,
+  "seed": 42
+}
