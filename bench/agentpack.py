@@ -2,8 +2,9 @@
 
 python -m bench.agentpack dir suites/src/agentic-core --out suites/packs
 python -m bench.agentpack polyglot --out /content/drive/MyDrive/LLMBench/suites
-A task folder holds task.json ({"category", "check", "max_steps"}), prompt.md, workspace/ and hidden/.
-Hidden files are written over the workspace after the episode, then `check` runs in the sandbox.
+A task folder holds task.json ({"category", "checks", "remote", "max_steps"}), prompt.md, workspace/ and hidden/.
+After the episode the hidden `checks` (pytest files) run with pytest in a check process the model's code cannot reach
+(agentcheck.py); the `remote` modules (the solution) are imported there only through a separate process.
 """
 import argparse
 import gzip
@@ -15,9 +16,10 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from . import agentcheck, packrows, packs
+from . import agent, agentcheck, packrows, packs, sandbox
 
 POLYGLOT = ("Aider-AI/polyglot-benchmark", "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f")
+VERSION = "v2"  # v2: graded by the isolated check process instead of pytest in the solution's own process
 POLYGLOT_PROMPT = """{instructions}
 
 Implement the solution in `{solution}` (keep its names and signatures). Use only the Python standard library.
@@ -31,26 +33,28 @@ def tree(root):
             if p.is_file() and "__pycache__" not in p.parts}
 
 
-def question(qid, category, prompt, workspace, hidden, check, max_steps=30):
-    if not agentcheck.PYTEST.match(check):
-        raise ValueError(f"{qid}: check must start with 'python -m pytest' (its JUnit report decides the verdict)")
+def question(qid, category, prompt, workspace, hidden, tests, remote=(), max_steps=30):
+    try:
+        agentcheck.validate(tests, remote, hidden)
+    except ValueError as exc:
+        raise ValueError(f"{qid}: {exc}") from None
     raw = json.dumps({"workspace": workspace, "hidden": hidden}, sort_keys=True).encode()
     blob = gzip.compress(raw, mtime=0)
     rel = f"tasks/{packrows.safe_id(qid)}.json.gz"
     # Hash the uncompressed files: gzip bytes differ between zlib builds, the task does not.
-    grader = {"kind": "agent", "files": rel, "files_sha256": hashlib.sha256(raw).hexdigest(), "check": check,
-              "max_steps": max_steps}
+    grader = {"kind": "agent", "files": rel, "files_sha256": hashlib.sha256(raw).hexdigest(),
+              "checks": list(tests), "remote": list(remote), "max_steps": max_steps}
     return {"id": packrows.safe_id(qid), "category": category, "prompt": prompt, "grader": grader}, {rel: blob}
 
 
-def from_dir(src, out, name=None, version="v1", license_="original tasks written for this repo", take=None):
+def from_dir(src, out, name=None, version=VERSION, license_="original tasks written for this repo", take=None):
     src = Path(src)
     rows, assets = [], {}
     for task in sorted(p for p in src.iterdir() if (p / "task.json").exists())[:take]:
         meta = json.loads((task / "task.json").read_text(encoding="utf-8"))
         q, files = question(task.name, meta["category"], (task / "prompt.md").read_text(encoding="utf-8").strip(),
-                            tree(task / "workspace"), tree(task / "hidden"), meta["check"],
-                            meta.get("max_steps", 30))
+                            tree(task / "workspace"), tree(task / "hidden"), meta["checks"],
+                            meta.get("remote", []), meta.get("max_steps", 30))
         rows.append(q)
         assets.update(files)
     folder = Path(out) / (name or src.name) / version
@@ -60,7 +64,7 @@ def from_dir(src, out, name=None, version="v1", license_="original tasks written
 
 
 def exercise(folder):
-    """One Exercism-style Python exercise folder -> (question, assets) or None."""
+    """One Exercism-style Python exercise folder -> ((question, assets), reference solution) or None."""
     cfg = json.loads((folder / ".meta" / "config.json").read_text(encoding="utf-8"))["files"]
     if len(cfg.get("solution", [])) != 1 or len(cfg.get("test", [])) != 1:
         return None
@@ -71,12 +75,28 @@ def exercise(folder):
     files = {solution: (folder / solution).read_text(encoding="utf-8"),
              test: (folder / test).read_text(encoding="utf-8")}
     prompt = POLYGLOT_PROMPT.format(instructions=text, solution=solution, test=test)
-    return question(f"python-{folder.name}", "python", prompt, files, {test: files[test]},
-                    f"python -m pytest -q -p no:cacheprovider {test}", 20)
+    made = question(f"python-{folder.name}", "python", prompt, files, {test: files[test]}, [test],
+                    [Path(solution).stem], 20)
+    example = folder / ".meta" / "example.py"
+    return made, example.read_text(encoding="utf-8") if example.exists() else None
 
 
-def polyglot(out, archive=None, take=None, seed=42):
+def reference_passes(made, example):
+    """Keep an exercise only if its reference solution passes the isolated check and the starting stub fails it."""
+    (row, assets), results = made, []
+    tree = json.loads(gzip.decompress(next(iter(assets.values()))))
+    solution = row["grader"]["remote"][0] + ".py"
+    for code in (example, tree["workspace"][solution]):
+        with sandbox.workdir() as work:
+            agent.write_tree(work, {**tree["workspace"], solution: code})
+            results.append(agentcheck.check(work, row["grader"], tree)[0])
+    return example is not None and results == [True, False]
+
+
+def polyglot(out, archive=None, take=None, seed=42, verify=True):
     repo, commit = POLYGLOT
+    if verify and sandbox.probe():
+        raise RuntimeError("building this pack checks every exercise in the sandbox: run it as root (Colab)")
     if archive is None:
         with urlopen(f"https://codeload.github.com/{repo}/tar.gz/{commit}", timeout=120) as response:
             archive = response.read()
@@ -86,14 +106,16 @@ def polyglot(out, archive=None, take=None, seed=42):
             tar.extractall(tmp, filter="data")  # data only: nothing from the archive is executed here
         base = next(Path(tmp).iterdir()) / "python" / "exercises" / "practice"
         for folder in sorted(p for p in base.iterdir() if (p / ".meta" / "config.json").exists()):
-            made = exercise(folder)
-            if made:
+            made, example = exercise(folder) or (None, None)
+            if made and (not verify or reference_passes(made, example)):
                 rows.append(made[0])
                 assets.update(made[1])
+            elif made:
+                print(f"left out {folder.name}: its reference solution does not pass the isolated check")
     picked = packs.select(rows, {"take": take, "seed": seed})
     keep = {q["grader"]["files"] for q in picked}
-    folder = Path(out) / "aider-polyglot-python" / "v1"
-    packs.write_pack(folder, "aider-polyglot-python", "v1", picked, {k: v for k, v in assets.items() if k in keep},
+    folder = Path(out) / "aider-polyglot-python" / VERSION
+    packs.write_pack(folder, "aider-polyglot-python", VERSION, picked, {k: v for k, v in assets.items() if k in keep},
                      license="Exercism exercises (MIT), selected by Aider's polyglot benchmark",
                      source=f"https://github.com/{repo}", revision=commit, available=len(rows))
     print(f"{folder}: {len(picked)} of {len(rows)} exercises")

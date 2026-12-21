@@ -1,72 +1,62 @@
-"""Grade an agent episode: restore the hidden check files over the workspace, then run the check.
+"""Grade an agent episode with its hidden tests, in a check process the model's code cannot reach.
 
-The workspace holds whatever the model left (symlinks, FIFOs, folders, a pytest.py or conftest.py), so the
-hidden files are written by the sandbox user, and pytest runs isolated and is judged by its JUnit report.
+The workspace holds whatever the model left. The hidden tests never enter it: checkrun.py runs them with
+pytest from its own folder in the sandbox, imports the solution only through rpc.py (so the solution runs in
+another process and only plain values come back), and prints a verdict line with a nonce that only this
+process and the check process know. Code the model wrote can fail the check, but cannot report a pass.
 """
 import json
-import os
 import re
 import secrets
-import stat
 from pathlib import Path
-from xml.etree import ElementTree
 
 from . import sandbox
+
+HERE = Path(__file__).parent
+MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def clip(text, limit=3000):
     return text if len(text) <= limit else text[: limit // 2] + "\n...[output truncated]...\n" + text[-limit // 2:]
 
 
-WRITER = """
-import json, os, shutil, sys
-def clear(p, keep_dir):  # whatever the model left there (symlink, FIFO, file, folder) goes
-    if os.path.islink(p) or (os.path.lexists(p) and not os.path.isdir(p)):
-        os.unlink(p)
-    elif os.path.isdir(p) and not keep_dir:
-        shutil.rmtree(p)
-for rel, text in json.load(sys.stdin).items():
-    path = os.path.normpath(rel)
-    if path.startswith("..") or os.path.isabs(path):
-        raise SystemExit("bad path " + rel)
-    parts = path.split(os.sep)
-    for i in range(1, len(parts)):
-        clear(os.path.join(*parts[:i]), True)
-        os.makedirs(os.path.join(*parts[:i]), exist_ok=True)
-    clear(path, False)
-    with open(path, "x", encoding="utf-8") as f:
-        f.write(text)
-"""
-# The workspace may hold a pytest.py, conftest.py or pytest.ini written by the model: run the installed pytest
-# in isolated mode with no conftest or config file, and trust only its JUnit report, not the exit code.
-PYTEST = re.compile(r"^(python3?) -m pytest\b")
+def source(*names):
+    return "\n".join((HERE / f"{name}.py").read_text(encoding="utf-8") for name in names)
 
 
-def verdict(path):
-    """True only for a JUnit report with at least one test and no failure, error or skip."""
-    try:  # non-blocking, and only a regular file: a FIFO or device left by the model must not hang this process
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as f:
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                return False
-            root = ElementTree.fromstring(f.read(1 << 20))
-        suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
-        count = lambda key: sum(int(s.get(key, 0)) for s in suites)
-        return count("tests") > 0 and count("failures") + count("errors") + count("skipped") == 0
-    except (OSError, ValueError, ElementTree.ParseError):
-        return False
+def validate(tests, remote, hidden):
+    """Raise ValueError unless every test file is hidden and every remote name is a plain module name."""
+    if not tests or any(t not in hidden or not t.endswith(".py") for t in tests):
+        raise ValueError("tests must name .py files among the hidden files")
+    if any(not MODULE.fullmatch(m) for m in remote):
+        raise ValueError("remote modules must be plain module names")
+
+
+def verdict(out, nonce):
+    """The check process's own report, or None: only a line with the nonce counts, and only one."""
+    lines = [line for line in out.splitlines() if line.startswith(f"VERDICT {nonce} ")]
+    try:
+        result = json.loads(lines[0].split(" ", 2)[2]) if len(lines) == 1 else None
+    except ValueError:
+        return None
+    return result if isinstance(result, dict) else None
+
+
+def passed(result):
+    return bool(result) and result.get("sealed") is True and result.get("code") == 0 and result.get("failed") == 0 \
+        and result.get("skipped") == 0 and 0 < result.get("collected", 0) == result.get("passed")
 
 
 def check(work, spec, tree):
-    # The workspace now holds whatever the model left (symlinks included), so the hidden files are written
-    # by the sandbox user, never by this process.
-    status, _, err = sandbox.run(["-c", WRITER], stdin=json.dumps(tree.get("hidden", {})), cwd=work, timeout=30)
-    if status != "ok":
-        return False, f"could not restore the check files: {err[-500:]}"
-    report = f".check-{secrets.token_hex(8)}.xml"
-    command, n = PYTEST.subn(rf"\1 -I -m pytest --noconftest -c /dev/null --rootdir=. --junitxml={report}",
-                             spec["check"])
-    if n == 0:  # only a pytest run leaves a report we can trust; an exit code alone is the model's to fake
-        return False, "check command must start with 'python -m pytest'"
-    status, out, err = sandbox.run(command, timeout=spec.get("check_timeout", 180), cwd=work, shell=True)
-    return status == "ok" and verdict(Path(work, report)), clip(out + err)
+    tests, remote, hidden = spec.get("checks"), spec.get("remote", []), tree.get("hidden", {})
+    if not tests:
+        return False, "this pack was built for the old pytest check; rebuild it with python -m bench.agentpack"
+    validate(tests, remote, hidden)
+    nonce = secrets.token_hex(16)
+    job = {"nonce": nonce, "files": hidden, "tests": tests, "remote": remote, "source": source("rpc", "rpcproxy")}
+    program = source("rpc", "rpcproxy", "checkrun") + "\nmain()\n"
+    status, out, err = sandbox.run(["-c", program], stdin=json.dumps(job), cwd=work,
+                                   timeout=spec.get("check_timeout", 180))
+    result = verdict(out, nonce)
+    shown = "\n".join(line for line in (out + err).splitlines() if nonce not in line)
+    return status == "ok" and passed(result), clip(shown)

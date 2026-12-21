@@ -62,7 +62,7 @@ def prompt_key(q):
     g = q["grader"]
     if g["kind"] != "agent":
         return data.digest(q["prompt"])
-    return data.digest([q["prompt"], g["files_sha256"], g["check"], g.get("max_steps", 30)])
+    return data.digest([q["prompt"], g["files_sha256"], g.get("checks"), g.get("remote"), g.get("max_steps", 30)])
 
 
 def questions(cfg):

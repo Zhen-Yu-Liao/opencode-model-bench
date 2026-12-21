@@ -6,15 +6,13 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from bench import agent, agentcheck, agentpack, data, packs, sandbox
+from bench import agent, agentpack, data, packs, sandbox
 
 
 class AgentReview4(unittest.TestCase):
-    def test_only_pytest_checks_are_packed_and_python3_is_kept(self):
-        with self.assertRaisesRegex(ValueError, "must start with"):
-            agentpack.question("t", "x", "p", {}, {}, "cd src && python -m pytest -q")
-        cmd, n = agentcheck.PYTEST.subn(r"\1 -I -m pytest", "python3 -m pytest -q t.py")
-        self.assertEqual((cmd, n), ("python3 -I -m pytest -q t.py", 1))
+    def test_only_hidden_test_files_are_packed(self):
+        with self.assertRaisesRegex(ValueError, "t: tests must name"):
+            agentpack.question("t", "x", "p", {"test_a.py": ""}, {}, ["test_a.py"])
 
     def test_runs_and_reports_share_a_single_turn_speed_sample(self):
         qs = {**{f"a/v1/t{i}": {"grader": {"kind": "agent"}} for i in range(5)},
@@ -46,13 +44,6 @@ class AgentReview4(unittest.TestCase):
         with unittest.mock.patch.object(agent, "BLOCKED", []), unittest.mock.patch.object(agent.os, "geteuid", return_value=1000):
             r = agent.solve({"name": "m"}, {"grader": {}}, 5)
         self.assertEqual((r["status"], r["error"]), ("skipped", "agent tasks need root (Colab runs as root)"))
-
-    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
-    def test_a_non_pytest_check_never_passes_on_exit_code(self):
-        with sandbox.workdir() as w:
-            ok, out = agentcheck.check(w, {"check": "true"}, {"hidden": {}})
-        self.assertFalse(ok)
-        self.assertIn("must start with", out)
 
 
 if __name__ == "__main__":

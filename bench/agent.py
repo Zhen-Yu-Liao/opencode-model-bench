@@ -2,7 +2,7 @@
 
 Each turn the model sends one ```bash block; it runs in the sandbox inside the task's workspace (no network,
 uid nobody, private folders hidden) and the output goes back as the next message. When the model submits, or
-runs out of steps, time or context, the hidden check files are written over the workspace and the check runs.
+runs out of steps, time or context, the hidden tests run in a check process its code cannot reach (agentcheck.py).
 """
 import gzip
 import json
