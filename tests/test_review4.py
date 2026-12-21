@@ -1,4 +1,7 @@
 """Fourth-round review fixes: probe failures are reported, test data is never shared between questions."""
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +23,21 @@ class FourthReview(unittest.TestCase):
         rows = [lcb_row("a b", "hard", STDIN), lcb_row("a-b", "hard", STDIN)]  # both sanitize to a-b
         with tempfile.TemporaryDirectory() as t, self.assertRaisesRegex(ValueError, "used twice"):
             packbuild.build("livecodebench-v6", t, rows=rows)
+
+    @unittest.skipUnless(os.geteuid() == 0 and shutil.which("setpriv"), "needs root to become an ordinary user")
+    def test_without_root_private_folders_stay_hidden_and_children_die(self):
+        script = ("import sys, time; sys.path.insert(0, sys.argv[1]); from bench import sandbox\n"
+                  "print(sandbox.probe(('/root',)))\n"
+                  "print(sandbox.run('setsid sleep 30 & sleep 30', shell=True, timeout=2)[0])")
+        repo = str(Path(__file__).resolve().parents[1])
+        out = subprocess.run(["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "--",
+                              sys.executable, "-I", "-c", script, repo], capture_output=True, text=True,
+                             env={"PATH": os.environ["PATH"], "HOME": "/tmp"}, timeout=60).stdout.split("\n")
+        if out[0].startswith("['probe failed"):
+            self.skipTest("no unprivileged user namespaces here")
+        self.assertEqual(out[:2], ["[]", "timeout"])
+        left = subprocess.run(["pgrep", "-u", "65534", "-f", "sleep 30"], capture_output=True, text=True).stdout
+        self.assertEqual(left, "")  # the PID namespace takes the setsid'd child down with it
 
 
 if __name__ == "__main__":
