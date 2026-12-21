@@ -57,6 +57,10 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 - 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源。
 - `plan` 只印出每個模型會接續、開始或開新版本，以及哪些欄位變了，不寫任何檔案。
 
+### 報表：`dashboard.html`
+
+`run` 或 `report` 結束後，`--out` 資料夾會有 `summary.json`、`attempts.csv` 和單檔的 `dashboard.html`（不需網路，可直接下載打開）。內容：總表（各題組正確率與 95% 區間、整體、速度）、各題組正確率點圖、品質對速度散佈圖與 Pareto 前緣、相對基準的同題配對差（bootstrap 區間）、各類別熱圖、單題耗時累積分布、作答結果組成、逐題對錯矩陣，以及各版本的設定。設定檔加 `"baseline": "模型名稱"` 可指定配對差的基準（同一模型有多個版本時取最新版本）。同一模型的不同版本會以不同的設定值命名，例如 `qwen3-8b v2（temperature=1.0）`。報表只含題目編號、分數與時間，不含題目或作答內容。
+
 ### 難題題包（題目放 Drive，不進 GitHub）
 
 ```bash

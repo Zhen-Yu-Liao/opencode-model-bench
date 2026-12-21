@@ -12,7 +12,7 @@ from bench import data, events, grade, opencode, report, run
 class BenchTests(unittest.TestCase):
     def test_cap(self):
         root = data.ROOT
-        paths = [*root.glob("bench/*.py"), *root.glob("bench/*.html"), *root.glob("tests/*.py"),
+        paths = [*root.glob("bench/*.py"), *root.glob("bench/*.html"), *root.glob("bench/*.js"), *root.glob("tests/*.py"),
                  *root.glob("notebooks/*.ipynb"), *root.glob(".github/workflows/*.yml")]
         self.assertTrue(paths)
         for p in paths:

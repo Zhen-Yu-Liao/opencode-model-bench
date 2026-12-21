@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import data, grade, lcb, sandbox
+from . import data, evaldash, grade, lcb, sandbox
 
 WRONG = {"truncated", "timeout", "request_error"}  # the model's fault: scored as incorrect
 COLUMNS = ["model", "model_version", "gpu", "folder", "uid", "benchmark", "category", "repeat", "status",
@@ -94,7 +94,7 @@ def summarize(rows):
     return {"summary": summary, "speed": timing}
 
 
-def report(store, qs, out):
+def report(store, qs, out, baseline=None):
     rows = collect(store, qs)
     result = summarize(rows)
     out.mkdir(parents=True, exist_ok=True)
@@ -104,4 +104,5 @@ def report(store, qs, out):
         writer.writeheader()
         writer.writerows(r for r in rows if r["phase"] == "attempts")
     print(f"{out / 'summary.json'} ({len(rows)} answers)")
+    evaldash.write(out, Path(store), rows, result, baseline)
     return 0

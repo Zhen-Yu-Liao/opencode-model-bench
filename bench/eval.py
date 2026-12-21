@@ -57,7 +57,7 @@ def main(argv=None):
     cfg = config(a.config, a.model, a.only)
     store = storage.root_for(Path(a.out), a.store)
     if a.cmd == "report":
-        return scoring.report(store, packs.questions(cfg), Path(a.out))
+        return scoring.report(store, packs.questions(cfg), Path(a.out), cfg.get("baseline"))
     qs, rows = plan(cfg, store, write=a.cmd == "run")
     if a.cmd == "plan":
         return 0
@@ -69,7 +69,7 @@ def main(argv=None):
                 "served_name": m["served_name"]}
         with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
             ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
-    scoring.report(store, qs, Path(a.out))
+    scoring.report(store, qs, Path(a.out), cfg.get("baseline"))
     return 0 if ok else 2
 
 
