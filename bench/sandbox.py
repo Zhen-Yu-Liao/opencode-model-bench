@@ -19,8 +19,10 @@ import tempfile
 from pathlib import Path
 
 NOBODY = 65534
-PROTECTED = ("/content/drive", "/root", str(Path.home()))
+REPO = str(Path(__file__).resolve().parents[1])  # without root its owner could rewrite the grader
+PROTECTED = ("/content/drive", "/root", str(Path.home()), REPO)
 SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
+SCRATCH = ("/tmp", "/dev/shm")  # replaced by fresh empty tmpfs inside, so a home there hides nothing
 
 
 def prefix(paths=PROTECTED):
@@ -31,7 +33,7 @@ def prefix(paths=PROTECTED):
     hide = [p for p in dict.fromkeys(paths) if p and p != "/" and not sys.executable.startswith(p.rstrip("/") + "/")]
     mask = " ".join(shlex.quote(p) for p in hide)
     script = (f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=000 tmpfs "$d" 2>/dev/null; done; '
-              f'for d in /tmp /dev/shm; do [ -d "$d" ] && mount -t tmpfs -o size={SCRATCH_MB}m,mode=1777 tmpfs "$d" '
+              f'for d in {" ".join(SCRATCH)}; do [ -d "$d" ] && mount -t tmpfs -o size={SCRATCH_MB}m,mode=1777 tmpfs "$d" '
               '2>/dev/null; done; exec "$@"')
     if os.geteuid() != 0:  # a user namespace masks too; dropping every capability makes the mode-000 masks bite
         caps = ["setpriv", "--bounding-set=-all", "--inh-caps=-all", "--no-new-privs", "--"]
@@ -103,7 +105,7 @@ def probe(paths=PROTECTED):
         with workdir() as work:
             script = Path(work) / "probe.py"
             script.write_text(PROBE, encoding="utf-8")
-            status, out, err = run([str(script), *[p for p in paths if p]], timeout=10, cwd=work)
+            status, out, err = run([str(script), *[p for p in paths if p and p not in SCRATCH]], timeout=10, cwd=work)
     except (RuntimeError, OSError) as exc:
         return [f"probe failed: {exc}"]
     if status != "ok":
