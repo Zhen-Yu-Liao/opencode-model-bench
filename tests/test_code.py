@@ -35,6 +35,11 @@ STDIN = [{"testtype": "stdin", "input": "1 2 3\n", "output": "6\n"},
 ROWS = [lcb_row("add", "medium", FUNC, "add"), lcb_row("sum", "hard", STDIN), lcb_row("easy1", "easy", STDIN)]
 
 
+SANDBOX = sandbox.probe() == []
+NEEDS = unittest.skipUnless(SANDBOX, "sandbox unavailable here (needs root, or unprivileged user namespaces)")
+
+
+@NEEDS
 class SandboxTests(unittest.TestCase):
     def test_probe_blocks_private_folder_and_network(self):
         with tempfile.TemporaryDirectory() as private:
@@ -60,6 +65,7 @@ class SandboxTests(unittest.TestCase):
         self.assertFalse(lcb.same_output("1", "1\n2"))
 
 
+@NEEDS
 class CodePackTests(unittest.TestCase):
     def test_build_grade_and_end_to_end(self):
         with tempfile.TemporaryDirectory() as t:
