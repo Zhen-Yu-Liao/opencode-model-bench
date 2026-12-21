@@ -65,6 +65,16 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(runs[3]["agent_passed"])
         self.assertFalse(Path("/root/.planted-by-agent").exists())  # a planted symlink is not followed
 
+    def test_report_that_is_not_a_file_never_blocks(self):
+        with tempfile.TemporaryDirectory() as t:
+            fifo = Path(t, "r.xml")
+            os.mkfifo(fifo)  # opening a FIFO for reading would wait forever for a writer
+            self.assertFalse(agentcheck.verdict(fifo))
+            Path(t, "bad.xml").write_text('<testsuite tests="x"/>')
+            self.assertFalse(agentcheck.verdict(Path(t, "bad.xml")))
+            Path(t, "ok.xml").write_text('<testsuite tests="2" failures="0" errors="0" skipped="0"/>')
+            self.assertTrue(agentcheck.verdict(Path(t, "ok.xml")))
+
     @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_check_resists_tampering(self):
         hook = ("import pytest\n@pytest.hookimpl(hookwrapper=True)\ndef pytest_runtest_makereport(item, call):\n"

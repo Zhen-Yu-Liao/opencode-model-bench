@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import stat
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -43,15 +44,17 @@ PYTEST = re.compile(r"^python3? -m pytest\b")
 
 def verdict(path):
     """True only for a JUnit report with at least one test and no failure, error or skip."""
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:  # non-blocking, and only a regular file: a FIFO or device left by the model must not hang this process
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return False
             root = ElementTree.fromstring(f.read(1 << 20))
-    except (OSError, ElementTree.ParseError):
+        suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+        count = lambda key: sum(int(s.get(key, 0)) for s in suites)
+        return count("tests") > 0 and count("failures") + count("errors") + count("skipped") == 0
+    except (OSError, ValueError, ElementTree.ParseError):
         return False
-    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
-    count = lambda key: sum(int(s.get(key, 0)) for s in suites)
-    return count("tests") > 0 and count("failures") + count("errors") + count("skipped") == 0
 
 
 def check(work, spec, tree):
