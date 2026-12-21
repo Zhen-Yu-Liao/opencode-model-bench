@@ -11,6 +11,8 @@ def flat(settings, prefix=""):
     for k, v in settings.items():
         if isinstance(v, dict):
             out.update(flat(v, f"{prefix}{k}."))
+        elif k == "system_prompt" and v:  # the text stays private; versions are still told apart
+            out[f"{prefix}{k}"] = f"#{data.digest(v)[:8]}"
         else:
             out[f"{prefix}{k}"] = v
     return out

@@ -66,6 +66,11 @@ class DashboardTests(unittest.TestCase):
                {"folder": "c", "acc": 0.4, "tok_s": 30}]
         self.assertEqual(dashstats.pareto(pts), ["a", "b"])
 
+    def test_system_prompt_text_never_reaches_the_dashboard(self):
+        out = dashstats.flat({"system_prompt": "Secret instructions", "sampling": {"temperature": 0.6}})
+        self.assertNotIn("Secret", str(out))
+        self.assertNotEqual(out["system_prompt"], dashstats.flat({"system_prompt": "Other"})["system_prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()
