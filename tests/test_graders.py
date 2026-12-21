@@ -1,6 +1,8 @@
 import unittest
 
-from bench import grade, ifeval_rules, packrows, scoring
+import time
+
+from bench import answers, grade, ifeval_rules, packrows, scoring
 
 YES = {
     "keywords:existence": ({"keywords": ["apple", "pear"]}, "An apple and a pear.", "Only an apple."),
@@ -89,6 +91,14 @@ class GraderTests(unittest.TestCase):
         self.assertIsNone(packrows.ifeval(lang))
         ok = {"key": 2, "prompt": "p", "instruction_id_list": ["punctuation:no_comma"], "kwargs": [{"x": None}]}
         self.assertEqual(packrows.ifeval(ok)["grader"]["checks"], [["punctuation:no_comma", {}]])
+
+    def test_huge_exponents_are_refused_fast(self):
+        start = time.perf_counter()
+        for text in ("Answer: 1e1000000000", "Answer: 1E-999999999", "Answer: " + "9" * 5000):
+            self.assertIsNone(answers.integer(text))
+            self.assertFalse(answers.same_math(text.split(": ")[1], "10"))
+        self.assertLess(time.perf_counter() - start, 1)
+        self.assertEqual(answers.integer("Answer: 1e3"), 1000)
 
 
 if __name__ == "__main__":
