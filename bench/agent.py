@@ -5,6 +5,7 @@ context), the hidden check files are written over the workspace and the check ru
 """
 import gzip
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -49,15 +50,17 @@ PROBE_LOCK = threading.Lock()
 def blocked():
     """Probe the sandbox once per process; non-empty means agent tasks must not run here."""
     with PROBE_LOCK:  # two first episodes must not both probe
-        if not BLOCKED:
-            BLOCKED.append(", ".join(sandbox.probe()))
+        if not BLOCKED:  # without root the agent would share the caller's uid and could touch its other files
+            reach = ", ".join(sandbox.probe()) if os.geteuid() == 0 else ""
+            BLOCKED.append(f"sandbox can still reach {reach}" if reach else
+                           "" if os.geteuid() == 0 else "agent tasks need root (Colab runs as root)")
     return BLOCKED[0]
 
 
 def solve(model, q, timeout):
     """Run one episode; returns a direct.chat-like result plus steps, transcript and the check verdict."""
     if blocked():
-        return {"status": "skipped", "answer": "", "error": f"sandbox can still reach {blocked()}", "total_s": 0,
+        return {"status": "skipped", "answer": "", "error": blocked(), "total_s": 0,
                 "agent_passed": None, "check_output": ""}
     problem = ocagent.setup_problem(model)
     if problem:

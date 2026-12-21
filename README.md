@@ -90,7 +90,7 @@ python -m bench.agentpack suites/src/agentic-core --out suites/packs   # 修改�
 - 與 Aider 原始流程不同：測試檔一開始就在工作目錄，模型可以自己跑測試、看錯誤再修改；不限步數，以時間上限（`timeout_s`）為準。
 - 對話會越來越長；context 不夠時該回合結束並照當下的工作目錄評分。要測長流程，模型 JSON 的 `context` 可以設大一點。
 - 舊的 15 個 OpenCode 案例（qwen38benchmark.zip）還沒轉進來：壓縮檔太大，這次讀不到內容。轉換方式是每案放成 `suites/src/<題包>/<案名>/`（`task.json`、`prompt.md`、`workspace/`、`hidden/`）再用上面的指令建置。
-- agent 題一次只跑一題（所有回合都用同一個沙盒帳號，同時跑可能互相干擾），併發設定只影響單輪題。repo 目錄本身在沙盒裡也被蓋住，模型讀不到題目原始檔裡的隱藏檢查。
+- agent 題一次只跑一題（所有回合都用同一個沙盒帳號，同時跑可能互相干擾），併發設定只影響單輪題。repo 目錄本身在沙盒裡也被蓋住，模型讀不到題目原始檔裡的隱藏檢查。agent 題只在 root 下跑（Colab 就是 root）；非 root 時記為 skipped 並寫明原因，因為那時模型下的指令會和你同一個 uid，碰得到你其他沒被蓋住的檔案。
 - 評分時 pytest 以隔離模式執行、不載入工作目錄的 conftest.py、pytest.ini 或同名的 pytest.py，並以 JUnit 報告判定（至少一個測試、沒有失敗、錯誤或略過），不看結束碼。模型的程式碼仍會在測試行程裡被 import，所以刻意竄改 pytest 內部的作弊無法完全排除。
 - 速度抽樣只取單輪題，不含 agent 題。agent 題的 OpenCode 事件紀錄（最後 200 筆）存在各題的 attempt JSON（`transcript`），另記模型呼叫次數與 token。
 

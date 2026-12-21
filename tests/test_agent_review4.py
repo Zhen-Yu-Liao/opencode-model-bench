@@ -28,13 +28,19 @@ class AgentReview4(unittest.TestCase):
             calls.append(1)
             time.sleep(0.2)
             return []
-        with unittest.mock.patch.object(agent, "BLOCKED", []), unittest.mock.patch.object(sandbox, "probe", slow_probe):
+        with unittest.mock.patch.object(agent, "BLOCKED", []), unittest.mock.patch.object(sandbox, "probe", slow_probe), \
+                unittest.mock.patch.object(agent.os, "geteuid", return_value=0):
             threads = [threading.Thread(target=agent.blocked) for _ in range(4)]
             for th in threads:
                 th.start()
             for th in threads:
                 th.join()
         self.assertEqual(len(calls), 1)
+
+    def test_agent_tasks_are_skipped_without_root(self):
+        with unittest.mock.patch.object(agent, "BLOCKED", []), unittest.mock.patch.object(agent.os, "geteuid", return_value=1000):
+            r = agent.solve({"name": "m"}, {"grader": {}}, 5)
+        self.assertEqual((r["status"], r["error"]), ("skipped", "agent tasks need root (Colab runs as root)"))
 
     @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_a_non_pytest_check_never_passes_on_exit_code(self):
