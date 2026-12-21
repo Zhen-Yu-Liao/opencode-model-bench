@@ -95,13 +95,13 @@ print(",".join(bad))
 
 def probe(paths=PROTECTED):
     """Return the list of private paths (or "network") the sandbox can still reach; [] means safe."""
-    with workdir() as work:
-        script = Path(work) / "probe.py"
-        script.write_text(PROBE, encoding="utf-8")
-        try:
+    try:  # no unshare or mount, or no temp folder: report it, never abort the report
+        with workdir() as work:
+            script = Path(work) / "probe.py"
+            script.write_text(PROBE, encoding="utf-8")
             status, out, err = run([str(script), *[p for p in paths if p]], timeout=10, cwd=work)
-        except (RuntimeError, OSError) as exc:  # no unshare, for example: report it, never abort the report
-            return [f"probe failed: {exc}"]
+    except (RuntimeError, OSError) as exc:
+        return [f"probe failed: {exc}"]
     if status != "ok":
         return [f"probe failed: {status} {err.strip()[-200:]}"]
     return [x for x in out.strip().split(",") if x]
