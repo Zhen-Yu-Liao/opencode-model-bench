@@ -1,0 +1,9 @@
+{
+  "engine": "endpoint",
+  "base_url_env": "MODEL_B_URL",
+  "api_key_env": "MODEL_B_KEY",
+  "served_name": "my-served-model",
+  "sampling": {"temperature": 0.6, "top_p": 0.95},
+  "max_tokens": 16384,
+  "gpu_label": "remote"
+}

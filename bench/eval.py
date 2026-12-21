@@ -1,0 +1,80 @@
+"""Direct-API benchmark: python -m bench.eval plan|run|report --config configs/eval.json."""
+import argparse
+import sys
+from pathlib import Path
+
+from . import data, evalrun, launch, modelcfg, packs, scoring, storage
+
+
+def config(path, overrides, only):
+    cfg = data.load(path)
+    base = Path(path).resolve().parent
+    models = dict(cfg.get("models", {}))
+    for item in overrides:
+        name, _, file = item.partition("=")
+        if not file:
+            raise ValueError("--model takes NAME=path/to/model.json")
+        models[name] = str(Path(file).resolve())
+    if only:
+        missing = set(only) - models.keys()
+        if missing:
+            raise ValueError("Unknown models: " + ", ".join(sorted(missing)))
+        models = {k: models[k] for k in only}
+    if not models:
+        raise ValueError("No models: add a models map to the config or pass --model NAME=file.json")
+    cfg["models"] = {k: base / v for k, v in models.items()}
+    cfg.setdefault("timeout_s", 1800)
+    return cfg
+
+
+def plan(cfg, store, write=False):
+    qs = packs.questions(cfg)
+    rows = []
+    for name, path in cfg["models"].items():
+        m = modelcfg.load(name, path)
+        m["engine_version"] = launch.engine_version(m)
+        folder, n, changed = modelcfg.version(store, m, write=write)
+        jobs = sum(q["repeats"] for q in qs.values())
+        have = sum(evalrun.done(folder / "attempts" / packs.attempt_name(u, r), q)
+                   for u, q in qs.items() for r in range(q["repeats"]))
+        action = "new version" if changed and n > 1 else ("continue" if have else "start")
+        rows.append((m, folder, n, changed, jobs, have, action))
+        print(f"{name}: {folder.name} [{action}] {have}/{jobs} answered"
+              + (f"; changed: {', '.join(changed)}" if changed and n > 1 else ""), flush=True)
+    return qs, rows
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("cmd", choices=["plan", "run", "report"])
+    cli.add_argument("--config", required=True)
+    cli.add_argument("--store", required=True, help="Private results folder, e.g. on mounted Drive")
+    cli.add_argument("--out", default="runs/eval-report")
+    cli.add_argument("--model", action="append", default=[], help="NAME=path/to/model.json (repeatable)")
+    cli.add_argument("--only", action="append", default=[], help="Run only these model names")
+    cli.add_argument("--port", type=int, default=8000)
+    a = cli.parse_args(argv)
+    cfg = config(a.config, a.model, a.only)
+    store = storage.root_for(Path(a.out), a.store)
+    if a.cmd == "report":
+        return scoring.report(store, packs.questions(cfg), Path(a.out))
+    qs, rows = plan(cfg, store, write=a.cmd == "run")
+    if a.cmd == "plan":
+        return 0
+    ok = True
+    for i, (m, folder, n, _, _, _, _) in enumerate(rows, 1):
+        print(f"Model {i}/{len(rows)}: {m['id']} v{n}", flush=True)
+        concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
+        meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
+                "served_name": m["served_name"]}
+        with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
+            ok = evalrun.run_model(folder, live, qs, cfg, meta) and ok
+    scoring.report(store, qs, Path(a.out))
+    return 0 if ok else 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, KeyError, OSError) as exc:
+        sys.exit(f"Benchmark stopped: {exc}")

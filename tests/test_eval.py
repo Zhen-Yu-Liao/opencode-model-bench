@@ -1,0 +1,107 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_openai import FakeModel  # noqa: E402
+
+from bench import data, eval as bench_eval, modelcfg, packs  # noqa: E402
+
+SMOKE = data.jsonl(data.ROOT / "suites/packs/smoke/v1/questions.jsonl")
+
+
+def setup(tmp, url, concurrency=4, suites=None, sampling=None):
+    tmp = Path(tmp)
+    model = {"engine": "endpoint", "base_url": url, "served_name": "fake", "gpu_label": "test-gpu",
+             "sampling": sampling or {"temperature": 0.6}}
+    data.save(tmp / "m.json", model)
+    data.save(tmp / "eval.json", {"suites": suites or [{"repo": "suites/packs/smoke/v1"}],
+                                  "models": {"fake-model": "m.json"}, "concurrency": concurrency,
+                                  "speed_sample": 3, "timeout_s": 30})
+    (tmp / "store").mkdir(exist_ok=True)
+    return ["--config", str(tmp / "eval.json"), "--store", str(tmp / "store"), "--out", str(tmp / "out")]
+
+
+class EvalTests(unittest.TestCase):
+    def test_end_to_end_resume_and_concurrency(self):
+        answers = {q["prompt"]: q["demo_answer"] for q in SMOKE}
+        answers[SMOKE[0]["prompt"]] = "wrong"
+        with tempfile.TemporaryDirectory() as t, FakeModel(answers, delay=0.05) as fake:
+            args = setup(t, fake.url)
+            self.assertEqual(bench_eval.main(["run", *args]), 0)
+            self.assertGreater(fake.peak, 1)
+            folder = Path(t, "store/results/fake-model_test-gpu_v1")
+            self.assertEqual(len(list((folder / "attempts").glob("*.json"))), 12)
+            self.assertEqual(len(list((folder / "speed").glob("*.json"))), 3)
+            summary = json.loads(Path(t, "out/summary.json").read_text())["summary"][0]
+            self.assertEqual((summary["correct"], summary["scored"]), (11, 12))
+            self.assertEqual(fake.requests[0]["temperature"], 0.6)
+            sent = len(fake.requests)
+            self.assertEqual(bench_eval.main(["run", *args]), 0)
+            self.assertEqual(len(fake.requests), sent)  # everything was checkpointed
+
+    def test_infrastructure_failures_stop_then_retry(self):
+        with tempfile.TemporaryDirectory() as t:
+            with FakeModel({}, fail=True) as fake:
+                args = setup(t, fake.url, concurrency=1)
+                self.assertEqual(bench_eval.main(["run", *args]), 2)
+                self.assertEqual(len(fake.requests), 3)
+            answers = {q["prompt"]: q["demo_answer"] for q in SMOKE}
+            with FakeModel(answers) as fake:
+                args = setup(t, fake.url, concurrency=1)
+                self.assertEqual(bench_eval.main(["run", *args]), 0)
+                self.assertEqual(len(fake.requests), 12 + 3)
+
+    def test_versions_follow_answer_settings_only(self):
+        with tempfile.TemporaryDirectory() as t:
+            def ver(**extra):
+                m = {"id": "a", "engine": "vllm", "hf_repo": "org/a", "served_name": "a",
+                     "sampling": {"temperature": 1.0}, "sampling_source": {}, **extra}
+                folder, n, changed = modelcfg.version(t, m)
+                return folder.name, n, changed
+            self.assertEqual(ver(gpu_label="a100")[:2], ("a_a100_v1", 1))
+            speed_only = ["--max-num-seqs", "64", "--gpu-memory-utilization=0.8"]
+            self.assertEqual(ver(gpu_label="a100", concurrency=64, vllm_args=speed_only)[:2], ("a_a100_v1", 1))
+            self.assertEqual(ver(gpu_label="l4")[:2], ("a_l4_v1", 1))
+            name, n, changed = ver(gpu_label="a100", sampling={"temperature": 0.6})
+            self.assertEqual((name, n, changed), ("a_a100_v2", 2, ["sampling"]))
+            self.assertEqual(ver(gpu_label="a100", vllm_args=["--kv-cache-dtype", "fp8"])[1], 3)
+            self.assertEqual(ver(gpu_label="a100")[:2], ("a_a100_v1", 1))  # reverting returns to v1
+
+    def test_generation_config_fills_unset_sampling(self):
+        with tempfile.TemporaryDirectory() as t:
+            data.save(Path(t, "m.json"), {"hf_repo": "org/a", "sampling": {"top_p": 0.9}})
+            m = modelcfg.load("a", Path(t, "m.json"), fetch=lambda repo, rev: {"temperature": 0.7, "top_p": 1})
+            self.assertEqual(m["sampling"], {"temperature": 0.7, "top_p": 0.9})
+            self.assertEqual(m["sampling_source"], {"temperature": "generation_config", "top_p": "model_json"})
+            data.save(Path(t, "bad.json"), {"hf_repo": "org/a", "temprature": 1})
+            with self.assertRaises(ValueError):
+                modelcfg.load("a", Path(t, "bad.json"), fetch=lambda *_: {})
+
+    def test_added_questions_continue_the_same_folder(self):
+        answers = {q["prompt"]: q["demo_answer"] for q in SMOKE}
+        with tempfile.TemporaryDirectory() as t, FakeModel(answers) as fake:
+            first = [{"repo": "suites/packs/smoke/v1", "take": 4}]
+            self.assertEqual(bench_eval.main(["run", *setup(t, fake.url, suites=first)]), 0)
+            before = len(fake.requests)
+            self.assertEqual(bench_eval.main(["run", *setup(t, fake.url)]), 0)
+            folder = Path(t, "store/results/fake-model_test-gpu_v1")
+            self.assertEqual(len(list((folder / "attempts").glob("*.json"))), 12)
+            self.assertTrue(8 <= len(fake.requests) - before <= 8 + 3)  # 8 new questions plus new speed picks
+
+    def test_pack_hash_and_stratified_take(self):
+        with tempfile.TemporaryDirectory() as t:
+            rows = [{"id": f"q{i}", "category": "ab"[i % 2], "prompt": "p", "grader": {"kind": "exact",
+                     "value": "x"}} for i in range(10)]
+            folder = packs.write_pack(Path(t, "p"), "p", "v1", rows)
+            picked = packs.select(rows, {"take": 4, "seed": 1})
+            self.assertEqual(sorted(q["category"] for q in picked), ["a", "a", "b", "b"])
+            (folder / "questions.jsonl").write_text("{}\n")
+            with self.assertRaises(ValueError):
+                packs.load_pack(folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

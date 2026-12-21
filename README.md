@@ -43,6 +43,20 @@ python -m bench run --config configs/experiment.json --profile qwen-t4-default \
 
 CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳。只有前後都見到一台 VM、正的穩定費率、帳戶差額無明顯矛盾時，才用「費率 × 區間」估算。可能延遲扣帳，也無法排除區間內短暫變動；多模型同窗只列整窗。安裝、首次下載請在計量前做完，暖機含在內；管控 vLLM 另記啟動到 API 可用時間（包含服務準備工作，非引擎純載入計時）。
 
+## v1：直連 API 的多模型評測（`bench.eval`）
+
+一般題目直接打 OpenAI 相容 API（vLLM 或已啟動的端點），不經 OpenCode。每個模型一份 JSON，`experiment` 設定檔的 `models` 寫「名稱 → JSON」；也可以在指令加 `--model 名稱=路徑`。
+
+```bash
+python -m bench.eval plan --config configs/eval.example.json --store /content/drive/MyDrive/LLMBench/store
+python -m bench.eval run  --config configs/eval.example.json --store /content/drive/MyDrive/LLMBench/store
+```
+
+- 評分用 `concurrency` 併發跑；另外抽 `speed_sample` 題用單併發量 TTFT、每題秒數與 tok/s。
+- 結果在 `<store>/results/<模型>_<GPU>_v<N>/`。會改變答案的設定（權重、revision、量化、dtype、採樣參數、生成上限、thinking、chat template、reasoning／tool parser、引擎版本、context 上限）變了就開新版本；GPU 不同就換資料夾；併發數、顯存比例、port、timeout、新增題目都接著做。改回舊設定會回到舊版本。
+- 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源。
+- `plan` 只印出每個模型會接續、開始或開新版本，以及哪些欄位變了，不寫任何檔案。
+
 ## 60 秒：本機或 Colab CPU
 
 ```bash
