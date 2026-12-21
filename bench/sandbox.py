@@ -56,14 +56,14 @@ def limits(cpu_s, memory_mb):
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False):
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, hide=PROTECTED):
     """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
-    cmd = [*prefix(), "bash", "-c", args] if shell else [*prefix(), sys.executable, "-I", *args]
+    cmd = [*prefix(hide), "bash", "-c", args] if shell else [*prefix(hide), sys.executable, "-I", *args]
     path = ":".join(dict.fromkeys([os.path.dirname(sys.executable), "/usr/local/bin", "/usr/bin", "/bin"]))
     env = {"PATH": path, "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8",
            "PYTHONDONTWRITEBYTECODE": "1"}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,  # nosemgrep
                              preexec_fn=limits(int(timeout) + 1, memory_mb))
         try:
             p.communicate(stdin.encode(), timeout=timeout)

@@ -49,7 +49,7 @@ CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳�
 
 1. 執行階段選 GPU；GPQA 與 HLE 需要在 Colab「密鑰」存 `HF_TOKEN`（帳號要先同意兩個資料集的條款）。
 2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/example-vllm.json` 複製。
-3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限，放不下就在開跑前說明原因並跳過。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
+3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
 4. 想先確認環境，把 `SMOKE_TEST = True`，只跑內建的 12 題。
 
 模型 JSON 常用欄位：`hf_repo`、`revision`、`quantization`、`dtype`、`max_tokens`、`context`（不寫時取 max_tokens 加最長題目，進位到 4096）、`sampling`（不寫的值讀模型的 generation_config）、`chat_template_kwargs`、`reasoning_parser`、`vllm_args`（例如 `["--kv-cache-dtype", "fp8"]`）、`concurrency`。已經在別處啟動的服務用 `"engine": "endpoint"` 和 `base_url`。
@@ -65,7 +65,9 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 
 - 評分用 `concurrency` 併發跑；另外抽 `speed_sample` 題用單併發量 TTFT、每題秒數與 tok/s。
 - 結果在 `<store>/results/<模型>_<GPU>_v<N>/`。會改變答案的設定（權重、revision、量化、dtype、採樣參數、生成上限、thinking、chat template、reasoning／tool parser、引擎版本、context 上限）變了就開新版本；GPU 不同就換資料夾；併發數、顯存比例、port、timeout、新增題目都接著做。改回舊設定會回到舊版本。
-- 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源。
+- 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源；讀不到（斷網）而 JSON 也沒寫採樣參數時直接停下，不會默默換成伺服器預設。
+- vLLM 模型沒寫 `revision`（或寫的是分支名）時，啟動前會查出該分支當下的 commit 並固定使用，所以 Hub 上的權重更新會開新版本；查不到就停下，請在 JSON 寫 commit hash。
+- 同一個 store 一次只能有一個 `run` 或 `report`（`results/.writer.lock`），第二個會直接停下並說明。
 - `plan` 只印出每個模型會接續、開始或開新版本，以及哪些欄位變了，不寫任何檔案。
 
 ### Agentic 軌：多輪 bash agent
@@ -91,7 +93,7 @@ python -m bench.agentpack suites/src/agentic-core --out suites/packs   # 修改�
 
 ### 報表：`dashboard.html`
 
-`run` 或 `report` 結束後，`--out` 資料夾會有 `summary.json`、`attempts.csv` 和單檔的 `dashboard.html`（不需網路，可直接下載打開）。內容：總表（各題組正確率與 95% 區間、整體、速度）、各題組正確率點圖、品質對速度散佈圖與 Pareto 前緣、相對基準的同題配對差（bootstrap 區間）、各類別熱圖、單題耗時累積分布、作答結果組成、逐題對錯矩陣，以及各版本的設定。設定檔加 `"baseline": "模型名稱"` 可指定配對差的基準（同一模型有多個版本時取最新版本）。同一模型的不同版本會以不同的設定值命名，例如 `qwen3-8b v2（temperature=1.0）`。報表只含題目編號、分數與時間，不含題目或作答內容。
+`run` 或 `report` 結束後，`--out` 資料夾會有 `summary.json`、`attempts.csv` 和單檔的 `dashboard.html`（不需網路，可直接下載打開）。內容：總表（各題組正確率與 95% 區間、整體、速度）、各題組正確率點圖、品質對速度散佈圖與 Pareto 前緣、相對基準的同題配對差（bootstrap 區間）、各類別熱圖、單題耗時累積分布、作答結果組成、逐題對錯矩陣，以及各版本的設定。設定檔加 `"baseline": "模型名稱"` 可指定配對差的基準（同一模型有多個版本時取最新版本）；指定的基準沒有結果時不顯示配對差，不會拿別的模型代替。「整體」是各題組平均，某個模型缺一整個題組的計分時整體留空，避免和其他模型比錯基礎。同一模型的不同版本會以不同的設定值命名，例如 `qwen3-8b v2（temperature=1.0）`。報表只含題目編號、分數與時間，不含題目或作答內容。
 
 ### 難題題包（題目放 Drive，不進 GitHub）
 

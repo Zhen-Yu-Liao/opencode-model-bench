@@ -45,9 +45,10 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
             submit()
         while running:
             finished, _ = wait(running, return_when=FIRST_COMPLETED)
-            for future in finished:
-                u, r = running.pop(future)
-                result = future.result()
+            # Failures before successes: a batch that has any success ends the streak, whatever its set order.
+            batch = sorted(((running.pop(f), f.result()) for f in finished),
+                           key=lambda job: job[1]["status"] not in direct.INFRA)
+            for (u, r), result in batch:
                 record(sub / packs.attempt_name(u, r), qs[u], r, model,
                        {**meta, "phase": phase, "concurrency": concurrency}, result)
                 with lock:
@@ -69,7 +70,7 @@ def run_model(folder, model, qs, cfg, meta, concurrency=None):
     started = time.time()
     ok = ask_all(folder, model, qs, jobs, cfg, concurrency, meta, "quality")
     single = {u: q for u, q in qs.items() if q["grader"]["kind"] != "agent"}  # speed is single-turn only
-    sample = packs.speed_sample(single, cfg.get("speed_sample", 20), cfg.get("seed", 42))
+    sample = packs.sample_of(cfg, single)
     if ok and sample:
         ok = ask_all(folder, model, qs, [(u, 0) for u in sample], cfg, 1, meta, "speed")
     with (folder / "runs.jsonl").open("a", encoding="utf-8") as log:

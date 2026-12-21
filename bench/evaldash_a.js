@@ -47,6 +47,7 @@ function html(tag, text, attrs) {
 }
 
 function legend() {
+  $("legend").replaceChildren();
   for (const m of MODELS) {
     const item = html("span");
     item.append(html("span", null, { class: "swatch", style: `background:${color(m.folder)}` }), m.label);

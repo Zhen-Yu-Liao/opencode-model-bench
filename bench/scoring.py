@@ -1,6 +1,8 @@
 """Grade saved answers (never calls a model) and summarise them per model version and benchmark."""
 import csv
+import io
 import json
+import os
 import math
 from collections import defaultdict
 from pathlib import Path
@@ -57,7 +59,7 @@ def judge(q, a, code=None):
     return grade.score(q["grader"], a["answer"])
 
 
-def collect(store, qs):
+def collect(store, qs, sample=None):
     rows, code = [], CodeGrader(store)
     for folder in sorted(Path(store, "results").glob("*_v*")):
         if not (folder / "model.json").exists():
@@ -68,6 +70,8 @@ def collect(store, qs):
                 q = qs.get(a["uid"])
                 if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
                     continue
+                if phase == "speed" and sample is not None and a["uid"] not in sample:
+                    continue  # timed before questions were added: no longer in the shared sample
                 rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
     return rows
 
@@ -106,15 +110,20 @@ def summarize(rows):
     return {"summary": summary, "speed": timing}
 
 
-def report(store, qs, out, baseline=None):
-    rows = collect(store, qs)
+def report(store, qs, out, sample=None, baseline=None):
+    """Write summary.json, attempts.csv and dashboard.html together: all are built first, then swapped in."""
+    rows = collect(store, qs, sample)
     result = summarize(rows)
+    table = io.StringIO(newline="")
+    writer = csv.DictWriter(table, COLUMNS, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(r for r in rows if r["phase"] == "attempts")
+    files = {"summary.json": json.dumps(result, ensure_ascii=False, indent=2), "attempts.csv": table.getvalue(),
+             "dashboard.html": evaldash.page(Path(store), rows, result, baseline)}
     out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    with (out / "attempts.csv").open("w", encoding="utf-8", newline="") as dest:
-        writer = csv.DictWriter(dest, COLUMNS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(r for r in rows if r["phase"] == "attempts")
-    print(f"{out / 'summary.json'} ({len(rows)} answers)")
-    evaldash.write(out, Path(store), rows, result, baseline)
+    for name, text in files.items():
+        (out / f".{name}.new").write_text(text, encoding="utf-8", newline="")
+    for name in files:
+        os.replace(out / f".{name}.new", out / name)
+    print(f"{out / 'summary.json'} ({len(rows)} answers), {out / 'dashboard.html'}")
     return 0
