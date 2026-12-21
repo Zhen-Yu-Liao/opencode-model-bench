@@ -70,7 +70,12 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 
 ### Agentic 軌：多輪 bash agent
 
-`agent` 類題目讓模型在一個工作目錄裡自己下指令完成任務：每回合模型回一個 ```bash 區塊，程式在沙盒裡執行（無網路、uid nobody、Drive 與家目錄被蓋住、每個指令 60 秒上限），輸出再送回模型；模型送出 `echo SUBMIT_FINAL_ANSWER`、用完步數、時間或 context 時結束。結束後把隱藏的檢查檔寫回工作目錄並執行，通過才算對，所以改掉測試檔沒有用。這種只給 shell 的作法與 mini-SWE-agent／SWE-bench bash-only 相同，不依賴 tool-calling parser，任何聊天模型都能測。
+`agent` 類題目用固定版本的 OpenCode（2.5.1，`bench/ocagent.py`）當 agent 殼：OpenCode 在任務的工作目錄裡用自己的工具（shell、讀寫檔、搜尋）完成任務，結束（完成、時間或 context 用完）後把隱藏的檢查檔寫回工作目錄並執行，通過才算對，所以改掉測試檔沒有用。
+
+- 全部在 Colab 內：notebook 從 npm 下載 OpenCode 的 linux-x64 執行檔（核對官方 sha512，不需要 Node.js），放在 `/opt/opencode`。
+- OpenCode 在沙盒裡跑（uid nobody、沒有網路、Drive／家目錄／repo 被蓋住），只能透過主機端的 relay（Unix socket）連到模型；API key 留在沙盒外，模型 JSON 的採樣參數照樣套用。問使用者的 `question` 工具和網路工具關閉，專案層級設定檔不讀。
+- vLLM 模型的 JSON 要有 `tool_parser`（例如 Qwen3 用 `hermes`），vLLM 才會開 tool calling。
+- 設定失敗和模型失敗分開記：沒有 `tool_parser`、OpenCode 沒裝或啟動失敗、整場沒有打到模型，狀態是 `setup_error`，不計分、下次重跑；模型有被呼叫過，就依檢查結果算對錯。模型服務本身出錯是 `infra_error`。
 
 | 題包 | 內容 | 題數 |
 |---|---|---|
@@ -82,12 +87,12 @@ python -m bench.agentpack polyglot --out /content/drive/MyDrive/LLMBench/suites
 python -m bench.agentpack suites/src/agentic-core --out suites/packs   # 修改原創任務後重建
 ```
 
-- 與 Aider 原始流程不同：測試檔一開始就在工作目錄，模型可以自己跑測試、看錯誤再修改，步數上限 20。
+- 與 Aider 原始流程不同：測試檔一開始就在工作目錄，模型可以自己跑測試、看錯誤再修改；不限步數，以時間上限（`timeout_s`）為準。
 - 對話會越來越長；context 不夠時該回合結束並照當下的工作目錄評分。要測長流程，模型 JSON 的 `context` 可以設大一點。
 - 舊的 15 個 OpenCode 案例（qwen38benchmark.zip）還沒轉進來：壓縮檔太大，這次讀不到內容。轉換方式是每案放成 `suites/src/<題包>/<案名>/`（`task.json`、`prompt.md`、`workspace/`、`hidden/`）再用上面的指令建置。
 - agent 題一次只跑一題（所有回合都用同一個沙盒帳號，同時跑可能互相干擾），併發設定只影響單輪題。repo 目錄本身在沙盒裡也被蓋住，模型讀不到題目原始檔裡的隱藏檢查。
 - 評分時 pytest 以隔離模式執行、不載入工作目錄的 conftest.py、pytest.ini 或同名的 pytest.py，並以 JUnit 報告判定（至少一個測試、沒有失敗、錯誤或略過），不看結束碼。模型的程式碼仍會在測試行程裡被 import，所以刻意竄改 pytest 內部的作弊無法完全排除。
-- 速度抽樣只取單輪題，不含 agent 題。agent 題的完整步驟紀錄存在各題的 attempt JSON（`transcript`）。
+- 速度抽樣只取單輪題，不含 agent 題。agent 題的 OpenCode 事件紀錄（最後 200 筆）存在各題的 attempt JSON（`transcript`），另記模型呼叫次數與 token。
 
 ### 報表：`dashboard.html`
 
@@ -107,11 +112,12 @@ python -m bench.eval run --config configs/eval.hard.json --store /content/drive/
 | `aime-2025` | math-ai/aime25 | 30（設定檔 ×4 次） | 0–999 整數 |
 | `livecodebench-v6` | livecodebench/code_generation_lite test6 | 100（medium/hard） | 在沙盒跑公開＋私有測試 |
 | `hle-text` | cais/hle，只取純文字題 | 150 | 選擇題比字母，其餘正規化後比對 |
-| `ifeval` | google/IFEval | 全部可判定題 | 本 repo 重寫的 24 條規則 |
+| `ifbench` | allenai/IFBench（PyPI `nvidia-ifbench` 26.3 內附） | 294 | 官方檢查程式，prompt 層級 strict |
+| `ifeval`（選用） | google/IFEval | 全部可判定題 | 本 repo 重寫的 24 條規則 |
 | `mmlu-pro` | TIGER-Lab/MMLU-Pro | 140（依科目分層） | 選項字母 A–J |
 
 - 程式題只在 `bench/sandbox.py` 執行：無網路、uid nobody、Drive 與家目錄被空的 tmpfs 蓋住、CPU／記憶體／檔案大小受限。評分前先探測，子程序若還讀得到 Drive 或連得上網路，程式題就不計分並印出原因。判定結果快取在 `<store>/cache/code/`。
-- 原計畫的 IFBench 需要額外套件（`nvidia-ifbench`），尚未加入；目前用 IFEval，`language:response_language` 因需語言偵測而跳過。
+- IFBench 的題目與檢查程式都來自 `pip install --no-deps nvidia-ifbench==26.3`（notebook 會裝），每題所有指令都遵守才算對；用官方範例輸出比對，294 題判定與官方 `evaluation_lib` 完全一致。沒裝時 IFBench 題不計分。檢查程式第一次會下載 nltk 與 spaCy 的小型語言資料。IFEval 已接近飽和，預設改用 IFBench；IFEval 題包仍可建立（`language:response_language` 跳過）。
 - `--take` 可改題數，`--seed` 改抽題與選項順序；改了會成為新的題包內容，舊作答因題目雜湊不同不會被混用。
 
 ## 60 秒：本機或 Colab CPU

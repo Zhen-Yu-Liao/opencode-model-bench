@@ -2,7 +2,7 @@ import json
 import math
 import re
 
-from . import answers, ifeval_rules, legacy_logic
+from . import answers, ifbench_rules, ifeval_rules, legacy_logic
 
 
 def compare(actual, expected):
@@ -18,6 +18,8 @@ def compare(actual, expected):
 
 
 def score(spec, response):
+    if spec["kind"] == "ifbench":  # checked on the raw response, as IFBench's own evaluation does
+        return ifbench_rules.check(spec, response)
     value = response.strip()
     kind = spec["kind"]
     if kind == "legacy_fields":

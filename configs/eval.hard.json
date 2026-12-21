@@ -5,7 +5,7 @@
     {"pack": "aime-2025/v1", "repeats": 4},
     {"pack": "livecodebench-v6/v1"},
     {"pack": "hle-text/v1"},
-    {"pack": "ifeval/v1", "take": 150},
+    {"pack": "ifbench/v1"},
     {"pack": "mmlu-pro/v1"}
   ],
   "models": {

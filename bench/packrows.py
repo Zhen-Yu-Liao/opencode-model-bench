@@ -72,6 +72,13 @@ def ifeval(row):
             "grader": {"kind": "ifeval", "checks": checks}}
 
 
+def ifbench(row):
+    ids = list(row["instruction_id_list"])
+    kwargs = [{k: v for k, v in dict(kw).items() if v is not None} for kw in row["kwargs"]]
+    return {"id": safe_id(f"ifbench-{row['key']}"), "category": ids[0].split(":")[0], "prompt": row["prompt"],
+            "grader": {"kind": "ifbench", "ids": ids, "kwargs": kwargs, "prompt": row["prompt"]}}
+
+
 def livecodebench(row):
     """Returns (question, {asset path: gzipped tests}) or None."""
     if row["difficulty"] not in {"medium", "hard"}:

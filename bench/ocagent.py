@@ -5,12 +5,16 @@ working directory; it reaches the model only through relay.py. A run that never 
 OpenCode cannot start, is a setup failure (left unscored and retried); a run that talked to the model is
 judged by the hidden check, however it ended.
 """
+import base64
+import hashlib
 import json
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
+from urllib.request import urlopen
 
 from . import events, relay, sandbox, session
 
@@ -20,14 +24,39 @@ ENV = {"OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1",
        "OPENCODE_DISABLE_CLAUDE_CODE": "1", "XDG_CONFIG_HOME": "/tmp/oc/config", "XDG_CACHE_HOME": "/tmp/oc/cache",
        "XDG_DATA_HOME": "/tmp/oc/data", "XDG_STATE_HOME": "/tmp/oc/state", "HOME": "/tmp/oc/home"}
 NO_TOOLS = ("question", "webfetch", "websearch")  # nobody can answer a question, and there is no network
+PACKAGE = (f"https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-{VERSION}.tgz",
+           "sha512-U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg==")
+
+
+def install(dest="/opt/opencode"):
+    """Download the pinned linux-x64 OpenCode binary from npm, check its hash, and return its path.
+
+    No Node.js is needed. /opt is used because the sandbox hides /root and the home folder."""
+    path = Path(dest, "opencode")
+    if path.exists():
+        return str(path)
+    url, integrity = PACKAGE
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp, "pkg.tgz")
+        with urlopen(url, timeout=300) as r, open(archive, "wb") as f:
+            shutil.copyfileobj(r, f)
+        digest = "sha512-" + base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
+        if digest != integrity:
+            raise ValueError(f"OpenCode download does not match its published hash: {digest}")
+        with tarfile.open(archive) as tar:
+            tar.extractall(tmp, members=[tar.getmember("package/bin/opencode")], filter="data")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(Path(tmp, "package/bin/opencode"), path)
+    path.chmod(0o755)
+    return str(path)
 
 
 def binary():
     """Path of the pinned OpenCode binary, or raise ValueError with what to do."""
     path = shutil.which(os.environ.get("BENCH_OPENCODE", "opencode"))
     if not path:
-        raise ValueError(f"OpenCode {VERSION} is not installed: npm install --prefix /opt/opencode "
-                         f"@opencode/cli@{VERSION} and set BENCH_OPENCODE=/opt/opencode/node_modules/.bin/opencode")
+        raise ValueError(f"OpenCode {VERSION} is not installed: run bench.ocagent.install() (the notebook does) "
+                         "and set BENCH_OPENCODE to the path it returns")
     path = os.path.realpath(path)  # a symlink under a hidden folder would not resolve inside the sandbox
     out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
     if out.split()[-1:] not in ([VERSION], ["v" + VERSION]):
