@@ -1,5 +1,6 @@
 """What the relay sends upstream: the agent's request with the model JSON's settings on top."""
 import json
+import socket
 from urllib.request import HTTPRedirectHandler, build_opener
 
 MAX_BODY = 16 << 20  # a whole long conversation fits; anything bigger is refused before it is read
@@ -45,3 +46,11 @@ def output(line):
         return False
     return any(isinstance(c, dict) and any((c.get("delta") or {}).get(k) for k in
                                            ("content", "reasoning_content", "reasoning", "tool_calls")) for c in choices)
+
+
+def cut(response):
+    """Shut the upstream socket down; closing the response itself can block on the reader's lock."""
+    try:
+        response.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+    except (AttributeError, OSError):
+        pass

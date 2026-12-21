@@ -17,7 +17,7 @@ from urllib.request import Request
 
 from . import direct
 from .bridge import BRIDGE  # noqa: F401  (re-exported for ocagent)
-from .relaybody import CHAT, MAX_BODY, OPENER, output, request_body
+from .relaybody import CHAT, MAX_BODY, OPENER, cut, output, request_body
 
 
 class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -28,7 +28,7 @@ class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         self.stats = {"requests": 0, "upstream_errors": [], "infra": 0, "first_token_s": None, "prompt_tokens": 0,
                       "completion_tokens": 0}
         self.open, self.idle = set(), threading.Condition(self.lock)  # upstream responses still streaming
-        self.started = None  # set by the first request, so OpenCode's start-up is not counted
+        self.started, self.closing = None, False  # set by the first request, so OpenCode's start-up is not counted
         super().__init__(path, Handler)
         os.chmod(path, 0o666)  # the sandbox user connects to it
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -49,8 +49,9 @@ class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         """Stop serving, cut any request still streaming, and wait for its handler so nothing outlives the episode."""
         self.shutdown()
         with self.lock:
+            self.closing = True  # streams cut from here on are the episode ending, not the model server failing
             for response in list(self.open):
-                response.close()
+                cut(response)
             self.idle.wait_for(lambda: not self.open, timeout=10)
         self.server_close()
 
@@ -116,7 +117,7 @@ class Handler(BaseHTTPRequestHandler):
             for line in response:
                 if line.startswith(b"data:") and b'"usage"' in line:
                     self.count(line)
-                elif self.server.stats["first_token_s"] is None and output(line):
+                if self.server.stats["first_token_s"] is None and output(line):  # a chunk may carry both
                     self.server.note(first_token_s=time.perf_counter() - self.server.started)
                 done = done or line.strip() in (b"data: [DONE]", b"data:[DONE]")
                 try:
@@ -125,9 +126,10 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:  # the agent is gone (its episode ended): not the model server's fault
                     return
         except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:  # reading upstream failed
-            self.server.note(upstream_errors=f"stream cut: {exc}"[:200], infra=1)
+            if not self.server.closing:
+                self.server.note(upstream_errors=f"stream cut: {exc}"[:200], infra=1)
             return
-        if not done:  # the server dropped the stream before its end marker
+        if not done and not self.server.closing:  # the server dropped the stream before its end marker
             self.server.note(upstream_errors="incomplete stream", infra=1)
 
     def count(self, line):
