@@ -68,8 +68,7 @@ def run_model(folder, model, qs, cfg, meta, concurrency=None):
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     started = time.time()
     ok = ask_all(folder, model, qs, jobs, cfg, concurrency, meta, "quality")
-    single = {u: q for u, q in qs.items() if q["grader"]["kind"] != "agent"}  # speed is single-turn only
-    sample = packs.sample_of(cfg, single)
+    sample = packs.sample_of(cfg, qs)
     if ok and sample:
         ok = ask_all(folder, model, qs, [(u, 0) for u in sample], cfg, 1, meta, "speed")
     with (folder / "runs.jsonl").open("a", encoding="utf-8") as log:
