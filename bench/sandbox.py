@@ -1,7 +1,8 @@
 """Run model-written code as an unprivileged, network-less, resource-limited child process.
 
-As root the child also gets its own mount namespace in which the private folders are covered by
-empty tmpfs mounts; if that mount is not allowed (some containers), probe() still decides.
+As root the child also gets its own mount and PID namespaces: the private folders are covered by empty
+tmpfs mounts, /tmp and /dev/shm by small private ones, and the work folder is itself a size-limited tmpfs.
+If a mount is not allowed (some containers), probe() still decides whether anything private is reachable.
 
 Code grading refuses to run unless probe() shows the child cannot read the private folders
 (for example a mounted Google Drive), so a careless or hostile answer cannot touch them.
@@ -10,6 +11,7 @@ import os
 import resource
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,7 @@ from pathlib import Path
 
 NOBODY = 65534
 PROTECTED = ("/content/drive", "/root", str(Path.home()))
+SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
 
 
 def prefix(paths=PROTECTED):
@@ -27,9 +30,12 @@ def prefix(paths=PROTECTED):
         return ["unshare", "-rn", "--"]
     hide = [p for p in dict.fromkeys(paths) if p and p != "/" and not sys.executable.startswith(p.rstrip("/") + "/")]
     mask = " ".join(shlex.quote(p) for p in hide)
-    script = f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=700 tmpfs "$d" 2>/dev/null; done; exec "$@"'
+    script = (f'for d in {mask}; do [ -d "$d" ] && mount -t tmpfs -o size=1m,mode=700 tmpfs "$d" 2>/dev/null; done; '
+              f'for d in /tmp /dev/shm; do [ -d "$d" ] && mount -t tmpfs -o size={SCRATCH_MB}m,mode=1777 tmpfs "$d" '
+              '2>/dev/null; done; exec "$@"')
     drop = ["setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups", "--"]
-    return ["unshare", "-nm", "--propagation", "private", "sh", "-c", script, "sandbox", *drop]
+    return ["unshare", "-nm", "--fork", "--pid", "--propagation", "private",
+            "sh", "-c", script, "sandbox", *drop]
 
 
 def limits(cpu_s, memory_mb):
@@ -42,30 +48,38 @@ def limits(cpu_s, memory_mb):
     return apply
 
 
-def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None):
-    """Run `python -I args...` in the sandbox. Returns (status, stdout, stderr)."""
-    cmd = [*prefix(), sys.executable, "-I", *args]
-    env = {"PATH": "/usr/bin:/bin", "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8"}
-    try:
-        p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, env=env,
-                           cwd=cwd, preexec_fn=limits(int(timeout) + 1, memory_mb))
-    except subprocess.TimeoutExpired:
-        return "timeout", "", ""
-    if p.returncode != 0:
-        return "error", p.stdout[-2000:], p.stderr[-2000:]
-    return "ok", p.stdout, p.stderr
+def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False):
+    """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
+    cmd = [*prefix(), "bash", "-c", args] if shell else [*prefix(), sys.executable, "-I", *args]
+    path = ":".join(dict.fromkeys([os.path.dirname(sys.executable), "/usr/local/bin", "/usr/bin", "/bin"]))
+    env = {"PATH": path, "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8",
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,
+                             preexec_fn=limits(int(timeout) + 1, memory_mb))
+        try:
+            p.communicate(stdin.encode(), timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)  # the whole session, including the namespace's init process
+            p.communicate()
+            return "timeout", tail(out), tail(err)
+        status = "ok" if p.returncode == 0 else "error"
+        return status, tail(out), tail(err)
+
+
+def tail(f, limit=OUTPUT_BYTES):
+    """Last `limit` bytes of a captured stream, decoded leniently."""
+    size = f.seek(0, os.SEEK_END)
+    f.seek(max(0, size - limit))
+    return f.read().decode("utf-8", "replace")
 
 
 PROBE = """
 import os, socket, sys
 bad = []
 for path in sys.argv[1:]:
-    if os.path.exists(path):
-        try:
-            os.listdir(path)
-            bad.append(path)
-        except OSError:
-            pass
+    if os.path.exists(path) and (os.access(path, os.R_OK) or os.access(path, os.X_OK)):
+        bad.append(path)  # listing or traversing would let code open files it can name
 try:
     socket.create_connection(("1.1.1.1", 53), timeout=2).close()
     bad.append("network")
@@ -87,12 +101,22 @@ def probe(paths=PROTECTED):
 
 
 class workdir:
-    """A temporary directory the unprivileged child can read and write."""
+    """A temporary folder only the sandbox user (and root) can use; a size-limited tmpfs when root."""
 
     def __enter__(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="bench-sandbox-")
-        os.chmod(self.tmp.name, 0o777)
-        return self.tmp.name
+        root = os.geteuid() == 0
+        base = "/var/tmp" if root and os.path.isdir("/var/tmp") else None  # /tmp is replaced inside the sandbox
+        self.path, self.mounted = tempfile.mkdtemp(prefix="bench-sandbox-", dir=base), False
+        if root:
+            opts = f"size={WORK_MB}m,mode=700,uid={NOBODY},gid={NOBODY}"
+            self.mounted = subprocess.run(["mount", "-t", "tmpfs", "-o", opts, "tmpfs", self.path],
+                                          capture_output=True).returncode == 0
+            if not self.mounted:
+                os.chown(self.path, NOBODY, NOBODY)
+        os.chmod(self.path, 0o700)
+        return self.path
 
     def __exit__(self, *exc):
-        self.tmp.cleanup()
+        if self.mounted:
+            subprocess.run(["umount", "-l", self.path], capture_output=True)
+        shutil.rmtree(self.path, ignore_errors=True)
