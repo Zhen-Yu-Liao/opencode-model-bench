@@ -1,4 +1,5 @@
 """Streaming client for one OpenAI-compatible chat completion, with client-side timings."""
+import http.client
 import json
 import os
 import re
@@ -81,7 +82,7 @@ def chat(model, prompt, timeout):
     except HTTPError as exc:
         return {**result(classify(exc.code), start, first, content, reasoning, finish, usage),
                 "error": f"HTTP {exc.code}"}
-    except (URLError, ConnectionError) as exc:
+    except (URLError, ConnectionError, http.client.HTTPException) as exc:  # e.g. a chunk cut short
         return {**result("infra_error", start, first, content, reasoning, finish, usage), "error": str(exc)}
     except TimeoutError:
         return result("timeout", start, first, content, reasoning, finish, usage)
