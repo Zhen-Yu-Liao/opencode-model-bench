@@ -59,6 +59,9 @@ def normalize_math(s):
 
 def number(s):
     s = normalize_math(s).replace(",", "")
+    exp = re.search(r"[eE]([+-]?\d+)", s)
+    if len(s) > 400 or (exp and len(exp.group(1).lstrip("+-0")) > 3):  # 1e1000000000 would build a huge integer
+        return None
     m = re.fullmatch(r"(-?)\\frac\{?(-?\d+)\}?\{?(-?\d+)\}?", s)
     try:
         if m:

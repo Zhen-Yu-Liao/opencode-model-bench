@@ -55,6 +55,18 @@ class FitTests(unittest.TestCase):
         args = launch.vllm_args({"vllm_args": ["--max-num-seqs", "256", "--enforce-eager"]}, 4)
         self.assertEqual(args, ["--max-num-seqs", "4", "--enforce-eager"])
 
+    def test_third_review_fixes(self):
+        gpus = [{"index": "0", "name": "A100-80GB", "capacity_mib": "81920"},
+                {"index": "1", "name": "L4", "capacity_mib": "23034"}]
+        self.assertEqual([g["name"] for g in fit.visible(gpus, "1")], ["L4"])
+        self.assertEqual([g["name"] for g in fit.visible(gpus, "1,0")], ["L4", "A100-80GB"])
+        self.assertEqual(fit.visible(gpus, ""), [])
+        self.assertEqual(fit.visible(gpus, "GPU-1234"), gpus)
+        m = {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384, "vllm_args": ["--tensor-parallel-size", "2"]}
+        uneven = fit.plan(m, 3000, 8, gpus, facts(60))  # 30 GiB per rank cannot load on the 22.5 GiB card
+        self.assertFalse(uneven["fits"])
+        self.assertEqual(uneven["gpu_gib"], 45.0)
+
     def test_fitted_concurrency_caps_the_request_pool(self):
         qs = {q["uid"]: q for q in packs.questions({"suites": [{"repo": "suites/packs/smoke/v1"}]}).values()}
         with tempfile.TemporaryDirectory() as t, FakeModel({}, delay=0.05) as fake:
