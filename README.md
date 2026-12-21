@@ -68,6 +68,25 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 - 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源。
 - `plan` 只印出每個模型會接續、開始或開新版本，以及哪些欄位變了，不寫任何檔案。
 
+### Agentic 軌：多輪 bash agent
+
+`agent` 類題目讓模型在一個工作目錄裡自己下指令完成任務：每回合模型回一個 ```bash 區塊，程式在沙盒裡執行（無網路、uid nobody、Drive 與家目錄被蓋住、每個指令 60 秒上限），輸出再送回模型；模型送出 `echo SUBMIT_FINAL_ANSWER`、用完步數、時間或 context 時結束。結束後把隱藏的檢查檔寫回工作目錄並執行，通過才算對，所以改掉測試檔沒有用。這種只給 shell 的作法與 mini-SWE-agent／SWE-bench bash-only 相同，不依賴 tool-calling parser，任何聊天模型都能測。
+
+| 題包 | 內容 | 題數 |
+|---|---|---|
+| `agentic-core`（在 repo） | 原創的跨領域任務：除錯、髒資料報表、log 事故分析、SQLite 遷移、依規格做 CLI | 5 |
+| `aider-polyglot-python`（建在 Drive） | Aider polyglot benchmark 的 Python 題（Exercism，固定 commit） | 全部 |
+
+```bash
+python -m bench.agentpack polyglot --out /content/drive/MyDrive/LLMBench/suites
+python -m bench.agentpack suites/src/agentic-core --out suites/packs   # 修改原創任務後重建
+```
+
+- 與 Aider 原始流程不同：測試檔一開始就在工作目錄，模型可以自己跑測試、看錯誤再修改，步數上限 20。
+- 對話會越來越長；context 不夠時該回合結束並照當下的工作目錄評分。要測長流程，模型 JSON 的 `context` 可以設大一點。
+- 舊的 15 個 OpenCode 案例（qwen38benchmark.zip）還沒轉進來：壓縮檔太大，這次讀不到內容。轉換方式是每案放成 `suites/src/<題包>/<案名>/`（`task.json`、`prompt.md`、`workspace/`、`hidden/`）再用上面的指令建置。
+- 速度抽樣只取單輪題，不含 agent 題。agent 題的完整步驟紀錄存在各題的 attempt JSON（`transcript`）。
+
 ### 報表：`dashboard.html`
 
 `run` 或 `report` 結束後，`--out` 資料夾會有 `summary.json`、`attempts.csv` 和單檔的 `dashboard.html`（不需網路，可直接下載打開）。內容：總表（各題組正確率與 95% 區間、整體、速度）、各題組正確率點圖、品質對速度散佈圖與 Pareto 前緣、相對基準的同題配對差（bootstrap 區間）、各類別熱圖、單題耗時累積分布、作答結果組成、逐題對錯矩陣，以及各版本的設定。設定檔加 `"baseline": "模型名稱"` 可指定配對差的基準（同一模型有多個版本時取最新版本）。同一模型的不同版本會以不同的設定值命名，例如 `qwen3-8b v2（temperature=1.0）`。報表只含題目編號、分數與時間，不含題目或作答內容。

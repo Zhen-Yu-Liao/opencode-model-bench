@@ -1,0 +1,1 @@
+{"category": "data", "check": "python -m pytest -q -p no:cacheprovider test_hidden.py", "max_steps": 25}
