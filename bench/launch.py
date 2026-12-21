@@ -9,8 +9,8 @@ from .serve import serve
 
 
 def engine_version(m):
-    if m["engine"] != "vllm":
-        return None
+    if m["engine"] != "vllm":  # a remote server: only the model JSON knows its version
+        return m.get("engine_version")
     try:
         return metadata.version("vllm")
     except metadata.PackageNotFoundError:
