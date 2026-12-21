@@ -111,9 +111,10 @@ def run(model, prompt, work, timeout):
                    "--model", f"bench/{model['served_name']}", "--", prompt]
             env = {**ENV, "OPENCODE_CONFIG_CONTENT": json.dumps(config(model))}
             with memcap.Cap(TOTAL_MB) as cap:
+                memory_cap = cap.label()  # before the cgroup is removed on exit
                 code, out, err = sandbox.run(["-c", relay.BRIDGE, *cmd], timeout=timeout, memory_mb=None, cwd=work,
                                              env=env, loopback=True, data_mb=DATA_MB, cap=cap)
-            stats, memory_cap = dict(live.stats), cap.label()
+            stats = dict(live.stats)
     lines = out.splitlines()
     answer, errors, tokens, _ = events.metrics(lines)
     if stats["requests"] == 0:

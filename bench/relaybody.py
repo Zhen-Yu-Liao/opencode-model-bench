@@ -54,3 +54,22 @@ def cut(response):
         response.fp.raw._sock.shutdown(socket.SHUT_RDWR)
     except (AttributeError, OSError):
         pass
+
+
+def stream_error(line):
+    """The message of an SSE error event (an upstream failure sent inside a 200 stream), else None."""
+    if not line.startswith(b"data:") or b'"error"' not in line:
+        return None
+    try:
+        event = json.loads(line[5:])
+    except ValueError:
+        return None
+    error = event.get("error") if isinstance(event, dict) else None
+    return str(error.get("message", error) if isinstance(error, dict) else error)[:200] if error else None
+
+
+def usage(line):
+    try:
+        return json.loads(line[5:]).get("usage") or {}
+    except (ValueError, AttributeError):
+        return {}

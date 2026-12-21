@@ -17,7 +17,8 @@ from urllib.request import Request
 
 from . import direct
 from .bridge import BRIDGE  # noqa: F401  (re-exported for ocagent)
-from .relaybody import CHAT, MAX_BODY, OPENER, cut, output, request_body
+from . import relaybody
+from .relaybody import CHAT, MAX_BODY, OPENER, cut, output, request_body, stream_error
 
 
 class Relay(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -119,6 +120,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.count(line)
                 if self.server.stats["first_token_s"] is None and output(line):  # a chunk may carry both
                     self.server.note(first_token_s=time.perf_counter() - self.server.started)
+                if failed := stream_error(line):  # the server failed mid-stream yet ended it properly
+                    self.server.note(upstream_errors=f"stream error: {failed}", infra=1)
                 done = done or line.strip() in (b"data: [DONE]", b"data:[DONE]")
                 try:
                     self.wfile.write(line)
@@ -133,12 +136,8 @@ class Handler(BaseHTTPRequestHandler):
             self.server.note(upstream_errors="incomplete stream", infra=1)
 
     def count(self, line):
-        try:
-            usage = json.loads(line[5:]).get("usage") or {}
-        except (ValueError, AttributeError):
-            return
-        self.server.note(prompt_tokens=usage.get("prompt_tokens") or 0,
-                         completion_tokens=usage.get("completion_tokens") or 0)
+        usage = relaybody.usage(line)
+        self.server.note(prompt_tokens=usage.get("prompt_tokens") or 0, completion_tokens=usage.get("completion_tokens") or 0)
 
     def reply(self, code, payload):
         self.send_response(code)

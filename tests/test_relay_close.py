@@ -9,9 +9,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from fake_openai import FakeModel  # noqa: E402
+from test_agent import REAL, scripted  # noqa: E402
 from test_relay import ask  # noqa: E402
 
-from bench import relay  # noqa: E402
+from bench import memcap, ocagent, relay, sandbox  # noqa: E402
 
 RELEASE = threading.Event()
 
@@ -30,7 +32,38 @@ class Slow(BaseHTTPRequestHandler):
         RELEASE.wait(30)  # then never sends [DONE]
 
 
+class Failing(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b'data: {"error": {"message": "server_error", "code": 500}}\n\ndata: [DONE]\n\n')
+
+
 class RelayCloseTests(unittest.TestCase):
+    def test_an_error_event_inside_a_finished_stream_is_infra(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Failing)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with relay.Relay({"id": "m", "base_url": f"http://127.0.0.1:{srv.server_address[1]}/v1", "served_name": "f"},
+                             os.path.join(tempfile.mkdtemp(), "s"), 10) as r:
+                ask(r.server_address, "POST", "/v1/chat/completions", b'{"messages": [], "stream": true}')
+        finally:
+            srv.shutdown()
+        self.assertEqual((r.stats["infra"], r.stats["upstream_errors"]), (1, ["stream error: server_error"]))
+
+    @REAL
+    def test_the_result_names_the_memory_cap_in_force(self):
+        with memcap.Cap(1) as probe:
+            expected = "8192 MiB total" if probe.active else "per process only"
+        with FakeModel(scripted(["Nothing to do."])) as fake, sandbox.workdir() as work:
+            r = ocagent.run({"id": "m", "base_url": fake.url, "served_name": "fake"}, "Say hi.", work, 120)
+        self.assertTrue(r["memory_cap"].startswith(expected), r["memory_cap"])
+
     def test_exit_cuts_a_hanging_stream_fast_and_counts_first_output(self):
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
