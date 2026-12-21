@@ -28,13 +28,16 @@ class CodeGrader:
     def __init__(self, store):
         self.cache, self.blocked = Path(store) / "cache" / "code", None
 
-    def __call__(self, spec, answer):
+    def unavailable(self):
         if self.blocked is None:
             reach = sandbox.probe()
             self.blocked = ", ".join(reach)
             if reach:
                 print(f"Code questions left unscored: the sandbox can still reach {self.blocked}", flush=True)
-        if self.blocked:
+        return bool(self.blocked)
+
+    def __call__(self, spec, answer):
+        if self.unavailable():
             return None
         path = self.cache / (data.digest([answer, spec["tests_sha256"], spec.get("func_name"), lcb.VERSION]) + ".json")
         if not path.exists():
@@ -43,10 +46,12 @@ class CodeGrader:
 
 
 def judge(q, a, code=None):
+    if q["grader"]["kind"] == "code" and (code is None or code.unavailable()):
+        return None  # without the sandbox no code answer is scored, not even a truncated one
     if a["status"] != "ok":
         return False if a["status"] in WRONG else None
     if q["grader"]["kind"] == "code":
-        return code(q["grader"], a["answer"]) if code else None
+        return code(q["grader"], a["answer"])
     return grade.score(q["grader"], a["answer"])
 
 

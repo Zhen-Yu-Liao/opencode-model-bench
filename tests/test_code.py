@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import pickle
 import sys
 import tempfile
@@ -62,6 +63,15 @@ class SandboxTests(unittest.TestCase):
             self.assertEqual(sandbox.run(["long.py"], cwd=w)[0], "output_limit")  # a cut stdout is never complete
             self.assertEqual(sandbox.run(["tmp.py"], cwd=w)[0], "ok")
         self.assertFalse(Path("/tmp/bench-escape-check").exists())
+
+    @unittest.skipUnless(os.geteuid() == 0, "the process cap applies to the uid nobody child")
+    def test_process_count_is_capped(self):
+        with sandbox.workdir() as w:
+            Path(w, "fork.py").write_text("import os, time\nn = 0\ntry:\n    for _ in range(2000):\n"
+                                          "        if os.fork() == 0:\n            time.sleep(5)\n            os._exit(0)\n"
+                                          "        n += 1\nexcept OSError:\n    pass\nprint(n)")
+            status, out, _ = sandbox.run(["fork.py"], timeout=3, cwd=w)
+        self.assertLess(int(out.split()[0] if out.split() else 0), 300)
 
     def test_timeout_and_errors(self):
         with sandbox.workdir() as w:
