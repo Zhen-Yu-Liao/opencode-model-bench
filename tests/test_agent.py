@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import agent, agentpack, data, eval as bench_eval, packs  # noqa: E402
+from bench import agent, agentpack, data, eval as bench_eval, packs, sandbox  # noqa: E402
 
 FIX = """cat > fix.py <<'EOF'
 s = open('inventory.py').read()
@@ -45,6 +45,7 @@ class AgentTests(unittest.TestCase):
             built = data.load(Path(t, "agentic-core/v1/pack.json"))
         self.assertEqual(built["assets"], data.load(data.ROOT / "suites/packs/agentic-core/v1/pack.json")["assets"])
 
+    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_episode_solves_and_fails(self):
         qs = packs.questions({"suites": [{"repo": "suites/packs/agentic-core/v1", "categories": ["debugging"]}]})
         q = next(iter(qs.values()))
@@ -64,6 +65,7 @@ class AgentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, self.assertRaises(ValueError):
             agent.write_tree(t, {"../outside.txt": "x"})
 
+    @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_agent_run_end_to_end_with_dashboard(self):
         steps = scripted([bash("echo '{}' > report.json"), bash(f"echo {agent.SUBMIT}")])
         with tempfile.TemporaryDirectory() as t, FakeModel(steps) as fake:
