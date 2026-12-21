@@ -61,7 +61,7 @@ function ecdf() {
 }
 
 const OUTCOMES = [["正確", "var(--s1)"], ["錯誤", "var(--s2)"], ["truncated", "var(--s7)"], ["timeout", "var(--s4)"],
-  ["request_error", "var(--s5)"], ["infra_error", "var(--other)"], ["auth", "var(--other)"], ["quota", "var(--other)"], ["未計分", "var(--neutral)"]];
+  ["request_error", "var(--s5)"], ["infra_error", "var(--other)"], ["auth", "var(--other)"], ["quota", "var(--other)"], ["skipped", "var(--other)"], ["未計分", "var(--neutral)"]];
 
 function outcomes() {
   const w = 460, rowH = 26, left = 150, h = MODELS.length * rowH + 10;

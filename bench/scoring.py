@@ -43,6 +43,8 @@ class CodeGrader:
 
 
 def judge(q, a, code=None):
+    if q["grader"]["kind"] == "agent":  # the final workspace decides, however the episode ended
+        return a.get("agent_passed") if a["status"] not in {"infra_error", "auth", "quota", "skipped"} else None
     if a["status"] != "ok":
         return False if a["status"] in WRONG else None
     if q["grader"]["kind"] == "code":

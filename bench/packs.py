@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import data
 
-GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "code"}
+GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "code", "agent"}
 
 
 def root_of(cfg):
@@ -56,6 +56,14 @@ def select(rows, spec):
     return rows
 
 
+def prompt_key(q):
+    """What an answer depends on; an agent task also depends on its files and check command."""
+    g = q["grader"]
+    if g["kind"] != "agent":
+        return data.digest(q["prompt"])
+    return data.digest([q["prompt"], g["files_sha256"], g["check"], g.get("max_steps", 30)])
+
+
 def questions(cfg):
     """All selected questions, each with a unique uid "pack/version/id" and its repeat count."""
     out = {}
@@ -64,11 +72,12 @@ def questions(cfg):
         meta, rows = load_pack(folder)
         for q in select(rows, spec):
             uid = f"{meta['name']}/{meta['version']}/{q['id']}"
-            if "tests" in q["grader"]:
-                q = {**q, "grader": {**q["grader"], "tests_path": str(folder / q["grader"]["tests"])}}
+            for key in ("tests", "files"):  # assets of code and agent questions
+                if key in q["grader"]:
+                    q = {**q, "grader": {**q["grader"], f"{key}_path": str(folder / q["grader"][key])}}
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
                         "repeats": spec.get("repeats", q.get("repeats", 1)),
-                        "prompt_sha256": data.digest(q["prompt"])}
+                        "prompt_sha256": prompt_key(q)}
     if not out:
         raise ValueError("The config selects no questions")
     return out

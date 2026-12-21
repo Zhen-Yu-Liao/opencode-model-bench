@@ -3,9 +3,10 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from threading import Lock
 
-from . import data, direct, packs
+from . import agent, data, direct, packs
 from .progress import Progress
 
+RETRY = direct.INFRA | {"skipped"}  # saved but asked again on the next run
 STOP_AFTER = 3  # consecutive infrastructure failures before the run stops instead of burning the queue
 
 
@@ -13,7 +14,7 @@ def done(path, q):
     if not path.exists():
         return False
     saved = data.load(path)
-    return saved.get("prompt_sha256") == q["prompt_sha256"] and saved["status"] not in direct.INFRA
+    return saved.get("prompt_sha256") == q["prompt_sha256"] and saved["status"] not in RETRY
 
 
 def record(path, q, repeat, model, meta, result):
@@ -34,7 +35,9 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
 
         def submit():
             for u, r in queue:
-                running[pool.submit(direct.chat, model, qs[u]["prompt"], cfg["timeout_s"])] = (u, r)
+                q = qs[u]
+                job = (agent.solve, q) if q["grader"]["kind"] == "agent" else (direct.chat, q["prompt"])
+                running[pool.submit(job[0], model, job[1], cfg["timeout_s"])] = (u, r)
                 return True
             return False
 
@@ -65,7 +68,8 @@ def run_model(folder, model, qs, cfg, meta):
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     started = time.time()
     ok = ask_all(folder, model, qs, jobs, cfg, concurrency, meta, "quality")
-    sample = packs.speed_sample(qs, cfg.get("speed_sample", 20), cfg.get("seed", 42))
+    single = {u: q for u, q in qs.items() if q["grader"]["kind"] != "agent"}  # speed is single-turn only
+    sample = packs.speed_sample(single, cfg.get("speed_sample", 20), cfg.get("seed", 42))
     if ok and sample:
         ok = ask_all(folder, model, qs, [(u, 0) for u in sample], cfg, 1, meta, "speed")
     with (folder / "runs.jsonl").open("a", encoding="utf-8") as log:
