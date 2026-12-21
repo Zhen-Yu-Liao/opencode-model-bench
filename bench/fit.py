@@ -30,10 +30,16 @@ def hub_facts(repo, revision=None):
         cfg = hub_json(f"{repo}/resolve/{rev}/config.json")
     except (URLError, ValueError) as exc:
         raise OSError(f"cannot read {repo} from the Hugging Face Hub: {exc}") from exc
-    files = [(s["rfilename"], s.get("size") or 0) for s in info.get("siblings", [])]
-    weights = [size for name, size in files if name.endswith(".safetensors")] or \
-              [size for name, size in files if name.endswith(".bin") and "pytorch_model" in name]
-    return sum(weights), cfg
+    files = [(s["rfilename"], s.get("size") or 0) for s in info.get("siblings", []) if "/" not in s["rfilename"]]
+    return sum(weight_files(files)), cfg
+
+
+def weight_files(files):
+    """Sizes of the top-level weight files vLLM loads; a consolidated copy beside shards is not loaded."""
+    safe = [(n, s) for n, s in files if n.endswith(".safetensors")]
+    shards = [(n, s) for n, s in safe if not n.startswith("consolidated")]
+    picked = shards or safe or [(n, s) for n, s in files if n.endswith(".bin") and "pytorch_model" in n]
+    return [s for _, s in picked]
 
 
 def kv_per_token(cfg, kv_bytes=2):
@@ -64,17 +70,26 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
     gpus = hardware.inventory() if gpus is None else gpus
     if not gpus:
         return {"fits": False, "reason": "沒有偵測到 GPU（nvidia-smi 不存在或沒有回應）"}
-    weight_bytes, cfg = facts(m["hf_repo"], m.get("revision"))
-    if m.get("quantization") == "fp8" and weight_bytes:
-        weight_bytes //= 2  # online FP8 quantization of 16-bit weights
-    kv_bytes = 1 if (flag(m, "--kv-cache-dtype") or "auto").startswith("fp8") else 2
-    per_token = kv_per_token(cfg, kv_bytes)
     tp = int(flag(m, "--tensor-parallel-size") or 1)
+    if tp > len(gpus):
+        return {"fits": False, "reason": f"--tensor-parallel-size {tp} 需要 {tp} 張 GPU，只偵測到 {len(gpus)} 張"}
+    weight_bytes, cfg = facts(m["hf_repo"], m.get("revision"))
+    if not weight_bytes:
+        return {"fits": False, "reason": f"{m['hf_repo']} 在 Hub 上找不到 .safetensors 或 pytorch_model 權重檔"}
+    text = cfg.get("text_config") or cfg
+    stored = DTYPE_BYTES.get(str(text.get("torch_dtype") or cfg.get("torch_dtype") or "auto"), 2)
+    runtime = flag(m, "--dtype") or m.get("dtype") or "auto"
+    run_bytes = stored if runtime == "auto" else DTYPE_BYTES.get(runtime, 2)
+    if not cfg.get("quantization_config"):  # an already-quantized checkpoint loads at its stored size
+        weight_bytes = weight_bytes * (1 if m.get("quantization") == "fp8" else run_bytes) // stored
+    kv_bytes = 1 if (flag(m, "--kv-cache-dtype") or "auto").startswith("fp8") else run_bytes
+    per_token = kv_per_token(cfg, kv_bytes)
     util = float(flag(m, "--gpu-memory-utilization") or 0.9)
     total = sum(float(g["capacity_mib"]) for g in gpus[:tp]) * (1 << 20)
     budget = total * util - weight_bytes - OVERHEAD_GIB * GIB * tp
     kv_tokens = int(budget // per_token) if budget > 0 else 0
-    model_max = (cfg.get("text_config") or cfg).get("max_position_embeddings") or 32768
+    longest_prompt += len((m.get("system_prompt") or "").encode("utf-8")) // 3
+    model_max = text.get("max_position_embeddings") or 32768
     context = m.get("context") or (min(model_max, round_up(longest_prompt + m["max_tokens"]))
                                    if m.get("max_tokens") else model_max)
     out = {"gpu": f"{len(gpus[:tp])}× {gpus[0]['name']}", "gpu_gib": round(total / GIB, 1),

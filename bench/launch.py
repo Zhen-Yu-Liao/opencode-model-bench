@@ -25,7 +25,12 @@ def vllm_args(m, concurrency):
             args += [flag, str(m[key])]
     if m.get("tool_parser"):
         args += ["--enable-auto-tool-choice", "--tool-call-parser", m["tool_parser"]]
-    return [*args, "--max-num-seqs", str(concurrency), *m.get("vllm_args", [])]
+    user, skip = [], False
+    for a in m.get("vllm_args", []):  # the fitted concurrency is the batch size; a user copy would override it
+        if not skip and a.split("=")[0] != "--max-num-seqs":
+            user.append(a)
+        skip = a == "--max-num-seqs"
+    return [*args, "--max-num-seqs", str(concurrency), *user]
 
 
 @contextmanager
