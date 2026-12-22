@@ -8,7 +8,7 @@
 2. **選 GPU**：「執行階段 > 變更執行階段類型」選 GPU。Qwen3-8B 這類 8B 模型（bf16 約 16 GB 權重）用 L4 或 A100；T4 只有 16 GB，只放得下約 4B 以下或量化過的模型。放不下時第 6 格會在開跑前說明並跳過，不會跑到一半才失敗。
 3. **HF_TOKEN（要跑 GPQA、HLE 才需要）**：先到 Hugging Face 的 GPQA 與 HLE 資料集頁面同意條款，再到 Colab 左側「密鑰」新增 `HF_TOKEN`，並打開「筆記本存取權」。沒有 token 時這兩個題包會略過，其他照跑。
 4. **題庫不用自己放**：第 5 格會把公開 benchmark 下載、整理成題包，存到 `MyDrive/LLMBench/suites/<題包>/<版本>/`；已經在 Drive 上的不會重抓。原創 agent 題包 `agentic-core` 在 repo 裡。
-5. **模型 JSON**：每個要測的模型一份，放在 `MyDrive/LLMBench/models/`。第一次執行第 3 格會從 `configs/models/` 的同名檔複製（沒有同名檔時用 `example-vllm.json`，檔名含 ollama 時用 `example-ollama.json`）。自己寫一份時最少要有：
+5. **模型 JSON**：每個要測的模型一份，放在 `MyDrive/LLMBench/models/`。第一次執行第 3 格會從 `configs/models/` 的同名檔複製（沒有同名檔時會從 `example-vllm.json`，檔名含 ollama 時從 `example-ollama.json` 建一份，然後停下來請你先把裡面的模型改掉，不會拿範例的模型去跑）。自己寫一份時最少要有：
 
    ```json
    {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384, "reasoning_parser": "qwen3", "tool_parser": "hermes"}
@@ -88,7 +88,7 @@ CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳�
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/main/notebooks/eval.ipynb)
 
 1. 執行階段選 GPU；GPQA 與 HLE 需要在 Colab「密鑰」存 `HF_TOKEN`（帳號要先同意兩個資料集的條款）。
-2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/example-vllm.json` 複製。
+2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/` 的同名檔複製；沒有同名檔時從 `example-vllm.json` 建一份並停下來，請你先改成要測的模型。
 3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。這個估算把每一層都當完整注意力層算，對有滑動視窗或線性注意力層的模型（例如 Gemma 4）會偏保守，所以 vLLM 啟動後改用它自己報的「能放幾個完整長度請求」再乘 2 當同時答題數，上限是 `CONCURRENCY`。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
 4. 想先確認環境，把 `SMOKE_TEST = True`，只跑內建的 12 題。
 

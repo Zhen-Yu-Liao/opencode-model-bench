@@ -1,7 +1,11 @@
 """The notebook runs as opened: every model its settings list has a ready JSON in the repo, and each one loads."""
 import ast
 import json
+import os
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
 from bench import data, launch, modelcfg
 
@@ -32,6 +36,22 @@ class NotebookDefaultsTests(unittest.TestCase):
         self.assertTrue(scope["FREE_DISK"])
         self.assertFalse({"agentic-core", "aider-polyglot-python"} & set(scope["PACKS"]))  # Colab cannot isolate them
         ast.parse("".join(CELLS[3]["source"]))  # the copy step is valid Python
+
+    def test_a_name_without_a_repo_json_stops_instead_of_running_the_example(self):
+        here = os.getcwd()
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "models").mkdir()
+            scope = {"MODELS": {"new-model": "new-model.json", "gemma": "gemma4-26b-a4b.json"}, "D": Path(t),
+                     "Path": Path, "shutil": shutil, "json": json}
+            os.chdir(data.ROOT)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "new-model.json"):
+                    exec("".join(CELLS[3]["source"]), scope)
+            finally:
+                os.chdir(here)
+            self.assertTrue(Path(t, "models/new-model.json").exists())  # made from the example, for the user to edit
+            self.assertEqual(json.loads(Path(t, "models/gemma4-26b-a4b.json").read_text())["hf_repo"],
+                             "google/gemma-4-26B-A4B-it")
 
 
 if __name__ == "__main__":
