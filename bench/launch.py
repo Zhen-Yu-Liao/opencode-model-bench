@@ -52,11 +52,10 @@ def endpoint(m, concurrency, log, port=8000, timeout=3600):
         data.save(spec, {"engine": "vllm", "weights": m["hf_repo"], "served_name": m["served_name"],
                          "port": port, "extra_args": vllm_args(m, concurrency)})
         watch, start = weights.Watch(m, log), time.monotonic()
-        offset = Path(log).stat().st_size if Path(log).is_file() else 0  # the log keeps earlier starts
         try:
             with serve(spec, log, timeout=timeout, watch=watch) as url:
                 watch.ready(time.monotonic() - start)
-                managed = {**m, "base_url": url, "kv_concurrency": reported(log, offset)}
+                managed = {**m, "base_url": url, "kv_concurrency": reported(log)}  # serve() rewrote the log
                 managed.pop("base_url_env", None)  # direct.endpoint prefers the env var: point it at this server
                 yield managed
         except (RuntimeError, TimeoutError, ValueError, OSError) as exc:
@@ -65,13 +64,11 @@ def endpoint(m, concurrency, log, port=8000, timeout=3600):
             raise
 
 
-def reported(log, offset=0):
+def reported(log):
     """How many full-length requests vLLM itself says fit (it knows sliding-window and linear-attention layers,
-    which the plan counts as full attention); None if this start did not log it."""
+    which the plan counts as full attention); None if the log does not say. serve() starts a fresh log."""
     try:
-        with open(log, "rb") as f:
-            f.seek(offset)
-            found = REPORTED.findall(f.read().decode("utf-8", "replace"))
+        found = REPORTED.findall(Path(log).read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return None
     return float(found[-1]) if found else None

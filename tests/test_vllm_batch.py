@@ -19,15 +19,12 @@ LINE = "INFO [kv_cache_utils.py:1218] GPU KV cache size: 581,992 tokens, Maximum
 
 
 class BatchTests(unittest.TestCase):
-    def test_only_this_start_counts(self):
+    def test_the_last_report_in_the_log_counts(self):
         with tempfile.TemporaryDirectory() as t:
             log = Path(t, "engine.log")
-            log.write_text(LINE.format("14.21"))
-            offset = log.stat().st_size
-            self.assertIsNone(launch.reported(log, offset))  # an earlier start's line is not this one's
-            with log.open("a") as f:
-                f.write(LINE.format("3.50"))
-            self.assertEqual(launch.reported(log, offset), 3.5)
+            self.assertIsNone(launch.reported(log))
+            log.write_text(LINE.format("14.21") + "Running: 4 reqs\n" + LINE.format("3.50"))
+            self.assertEqual(launch.reported(log), 3.5)
         self.assertEqual(launch.batch({"kv_concurrency": 14.21}, 16, 4), 16)
         self.assertEqual(launch.batch({"kv_concurrency": 1.2}, 16, 4), 2)  # fewer than planned when vLLM says so
         self.assertEqual(launch.batch({"kv_concurrency": None}, 16, 4), 4)
@@ -39,7 +36,7 @@ class BatchTests(unittest.TestCase):
         @contextlib.contextmanager
         def fake_serve(spec, log, timeout, watch=None):
             seen["args"] = data.load(spec)["extra_args"]
-            with open(log, "a") as f:
+            with open(log, "w") as f:  # as serve() does: a new start rewrites the log, which may have been longer
                 f.write(LINE.format("2.50"))
             yield fake.url
 
@@ -48,6 +45,8 @@ class BatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, FakeModel(answers) as fake:
             data.save(Path(t, "m.json"), {"hf_repo": "org/m", "revision": "a" * 40, "gpu_label": "g",
                                           "served_name": "fake", "sampling": {"temperature": 0.6}})
+            Path(t, "store/results/m_g_v1").mkdir(parents=True)
+            Path(t, "store/results/m_g_v1/engine.log").write_text(LINE.format("1.00") + "x" * 100000)  # a long old log
             data.save(Path(t, "eval.json"), {"suites": [{"repo": "suites/packs/smoke/v1"}], "models": {"m": "m.json"},
                                              "concurrency": 16, "speed_sample": 0})
             offline = unittest.mock.MagicMock(side_effect=OSError("offline"))
