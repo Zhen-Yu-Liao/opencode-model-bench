@@ -1,5 +1,6 @@
 """Direct-API benchmark: python -m bench.eval plan|run|report --config configs/eval.json."""
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -60,6 +61,17 @@ def plan(cfg, store, write=False):
     return qs, rows
 
 
+def same_weights(folder, digest):
+    """An Ollama tag can move to other weights; answers from two sets of weights never share a version folder."""
+    path = folder / "ollama_weights.json"  # model.json is rewritten from the settings on every run
+    saved = data.load(path)["digest"] if path.exists() else digest
+    if saved != digest:
+        raise ValueError(f"the Ollama tag now points to other weights ({saved[:19]} -> {digest[:19]}), "
+                         f"so {folder.name} cannot continue; give the model another name in MODELS to start a new folder")
+    data.save(path, {"digest": digest})
+    return digest
+
+
 def run_one(cfg, a, m, folder, n, qs, later):
     """Start one model's server, ask everything, stop it; False if it did not finish (the next model still runs)."""
     concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
@@ -73,9 +85,10 @@ def run_one(cfg, a, m, folder, n, qs, later):
             "served_name": m["served_name"]}
     try:
         with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
-            meta.update({"ollama_digest": live["ollama_digest"]} if live.get("ollama_digest") else {})
+            if live.get("ollama_digest"):
+                meta["ollama_digest"] = same_weights(folder, live["ollama_digest"])
             done = evalrun.run_model(folder, live, qs, cfg, meta, concurrency)
-    except (RuntimeError, TimeoutError, OSError, ValueError) as exc:  # this model only: go on with the next
+    except (RuntimeError, TimeoutError, OSError, ValueError, subprocess.SubprocessError) as exc:  # this model only
         print(f"{m['id']} stopped: {exc}", flush=True)
         return False
     if done and cfg.get("free_disk") and m["engine"] == "vllm" and all(o.get("hf_repo") != m["hf_repo"] for o in later):

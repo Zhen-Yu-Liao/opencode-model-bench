@@ -35,10 +35,13 @@ def alive(base):
         return None
 
 
+def full(tag):
+    return tag if ":" in tag else tag + ":latest"  # how Ollama lists an untagged name
+
+
 def local(base, tag):
     """The local digest of a pulled tag, or None."""
-    name = tag if ":" in tag else tag + ":latest"
-    return next((m.get("digest") for m in call(base, "/api/tags").get("models", []) if m.get("name") == name), None)
+    return next((m.get("digest") for m in call(base, "/api/tags").get("models", []) if m.get("name") == full(tag)), None)
 
 
 def pull(base, m):
@@ -70,7 +73,7 @@ def load(base, m, timeout):
     call(base, "/api/generate", {"model": m["ollama_model"], "prompt": "", "keep_alive": -1, "stream": False,
                                  "options": ollamacfg.request_options(m)}, timeout=timeout)
     seconds = time.monotonic() - start
-    row = next((r for r in call(base, "/api/ps").get("models", []) if r.get("name") == m["ollama_model"]), {})
+    row = next((r for r in call(base, "/api/ps").get("models", []) if r.get("name") == full(m["ollama_model"])), {})
     size, vram = row.get("size") or 0, row.get("size_vram") or 0
     share = vram / size if size else None
     note = f"載入 {size / 1e9:.1f} GB，用時 {status.clock(seconds)}"
@@ -117,7 +120,9 @@ def serve(m, concurrency, log, timeout=3600, port=PORT):
             status.emit(key, label, note=note, state="done" if share is None or share >= 0.99 else "warning")
             with Gateway(m, base, timeout) as gate:
                 up = True
-                yield {**m, "base_url": gate.url, "ollama_digest": local(base, m["ollama_model"])}
+                managed = {**m, "base_url": gate.url, "ollama_digest": local(base, m["ollama_model"])}
+                managed.pop("base_url_env", None)  # direct.endpoint prefers the env var: point it at this server
+                yield managed
         except Exception as exc:
             if not up:  # failures after start-up belong to the run, not to the server starting
                 status.emit(key, label, note=f"失敗：{exc}；詳細記錄在 {log}"[:300], state="failed")

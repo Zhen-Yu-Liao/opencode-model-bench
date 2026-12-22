@@ -33,8 +33,12 @@ def install(version, log):
         script = Path(tmp, "install.sh")
         with urlopen(INSTALLER, timeout=60) as response:
             script.write_bytes(response.read())
-        subprocess.run(["sh", str(script)], env={**os.environ, "OLLAMA_VERSION": version}, stdout=out,
-                       stderr=subprocess.STDOUT, timeout=1800)
+        try:
+            subprocess.run(["sh", str(script)], env={**os.environ, "OLLAMA_VERSION": version}, stdout=out,
+                           stderr=subprocess.STDOUT, timeout=1800)
+        except subprocess.TimeoutExpired:
+            status.emit(key, label, note=f"安裝超過 30 分鐘沒有完成；詳細記錄在 {log}", state="failed")
+            raise RuntimeError(f"installing Ollama {version} took over 30 minutes; see {log}") from None
     if installed() != version:
         status.emit(key, label, note=f"安裝後版本是 {installed()}；詳細記錄在 {log}", state="failed")
         raise RuntimeError(f"Ollama {version} did not install (found {installed()}); see {log}")

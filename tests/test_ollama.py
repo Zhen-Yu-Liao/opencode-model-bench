@@ -108,12 +108,14 @@ class ServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             env = {"PATH": fake_bin(t) + os.pathsep + os.environ["PATH"], "FAKE_OLLAMA_STATE": t,
                    "FAKE_OLLAMA_VRAM": vram, "BENCH_PANEL": "1",
-                   "FAKE_OLLAMA_ANSWERS": str(Path(t, "a.json")), "OLLAMA_KV_CACHE_TYPE": "f16"}
+                   "FAKE_OLLAMA_ANSWERS": str(Path(t, "a.json")), "OLLAMA_KV_CACHE_TYPE": "f16",
+                   "BENCH_OTHER_URL": "https://other.example/v1"}  # must not win over the server started here
             Path(t, "a.json").write_text(json.dumps({"What is 2+2?": "4"}))
             out = io.StringIO()
             with unittest.mock.patch.dict(os.environ, env), redirect_stdout(out), unittest.mock.patch.object(
                     ollama, "install", lambda *a: None):
-                m = {**MODEL, "ollama_env": {"OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_FLASH_ATTENTION": 1}}
+                m = {**MODEL, "ollama_env": {"OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_FLASH_ATTENTION": 1},
+                     "base_url_env": "BENCH_OTHER_URL"}
                 with ollama.serve(m, 4, Path(t, "engine.log"), port=11577) as live:
                     answer = direct.chat(live, "What is 2+2?", 30)
                     digest = live["ollama_digest"]

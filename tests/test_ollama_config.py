@@ -7,9 +7,10 @@ import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from fake_ollama import FakeOllama  # noqa: E402
 from test_ollama import MODEL, fake_bin  # noqa: E402
 
-from bench import data, modelcfg, ollamainstall  # noqa: E402
+from bench import data, modelcfg, ollama, ollamainstall  # noqa: E402
 
 
 class ConfigTests(unittest.TestCase):
@@ -48,6 +49,24 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, unittest.mock.patch.dict(
                 os.environ, {"PATH": fake_bin(t) + os.pathsep + os.environ["PATH"]}):
             self.assertEqual(ollamainstall.installed(), "0.40.21")
+
+
+    def test_an_untagged_name_is_found_on_the_gpu_list(self):
+        with FakeOllama(vram=0) as fake, unittest.mock.patch.dict(os.environ, {"BENCH_PANEL": ""}):
+            m = {**MODEL, "ollama_model": "example"}
+            ollama.pull(fake.url, m)
+            self.assertEqual(ollama.load(fake.url, m, 30)[1], 0.0)  # all on the CPU, not "unknown"
+
+    def test_an_installer_that_hangs_is_a_start_up_failure(self):
+        hang = unittest.mock.MagicMock(side_effect=ollamainstall.subprocess.TimeoutExpired("sh", 1800))
+        page = unittest.mock.MagicMock()
+        page.return_value.__enter__.return_value.read.return_value = b"echo"
+        with tempfile.TemporaryDirectory() as t, unittest.mock.patch.object(ollamainstall, "installed", lambda: None), \
+                unittest.mock.patch.object(ollamainstall, "urlopen", page), \
+                unittest.mock.patch.object(ollamainstall.subprocess, "run", hang), \
+                unittest.mock.patch.object(ollamainstall.shutil, "which", lambda _: "/bin/zstd"):
+            with self.assertRaisesRegex(RuntimeError, "over 30 minutes"):
+                ollamainstall.install("0.40.21", Path(t, "log"))
 
 
 if __name__ == "__main__":

@@ -44,6 +44,12 @@ class OllamaRunTests(unittest.TestCase):
             self.assertTrue({"models", "q4:download", "q4:engine", "q4_test-gpu_v1 quality", "q4_test-gpu_v1 speed",
                              "grade", "report"} <= keys, keys)
             self.assertNotIn("[####", out.getvalue())  # the panel replaces the per-answer text lines
+            data.save(Path(t, "store/results/q4_test-gpu_v1/ollama_weights.json"), {"digest": "sha256-older-weights"})
+            with unittest.mock.patch.dict(os.environ, env), redirect_stdout(out := io.StringIO()):
+                code = bench_eval.main(["run", "--config", str(Path(t, "eval.json")), "--store", str(Path(t, "store")),
+                                        "--out", str(Path(t, "out"))])
+            self.assertEqual(code, 2)  # the tag moved: the folder's answers are not mixed with other weights
+            self.assertIn("points to other weights", out.getvalue())
 
     def test_a_model_that_cannot_start_does_not_stop_the_next(self):
         answers = {q["prompt"]: q["demo_answer"] for q in SMOKE}
