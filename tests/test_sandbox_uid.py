@@ -1,5 +1,8 @@
 """The sandbox for runtimes without namespaces (Colab): a fresh uid per folder, no network, nothing left behind."""
 import os
+import subprocess
+import sys
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -40,6 +43,18 @@ class UidSandboxTests(unittest.TestCase):
             sandbox.run("setsid sleep 30 & (sleep 31 &) ; true", cwd=w, shell=True, timeout=3)
             uid = os.stat(w).st_uid
         self.assertFalse(any(sandboxuid.owned(p, uid) for p in os.listdir("/proc") if p.isdigit()))
+
+    def test_a_zombie_waiting_on_an_outside_parent_is_not_a_leftover(self):  # CI: orphans reaped late
+        uid, code = sandboxuid.fresh_uid(), "import os, time\npid = os.fork() or os._exit(0)\nprint(pid, flush=True)\ntime.sleep(9)"
+        p = subprocess.Popen(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--",
+                              sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, text=True)
+        try:
+            child = p.stdout.readline().strip()
+            time.sleep(0.3)  # the child has exited; its parent sleeps without reaping it
+            self.assertEqual((sandboxuid.owned(str(p.pid), uid), sandboxuid.owned(child, uid)), (True, False))
+        finally:
+            p.kill()
+            p.wait()
 
     def test_agent_episodes_are_refused_not_run_unlimited(self):
         with self.assertRaisesRegex(RuntimeError, "network isolation"):

@@ -98,9 +98,13 @@ def sweep(uid):
 
 
 def owned(pid, uid):
+    """A live process of uid; a zombie holds nothing and waits on a parent outside the run to reap it."""
     try:
-        return os.stat(f"/proc/{pid}").st_uid == uid
-    except OSError:
+        if os.stat(f"/proc/{pid}").st_uid != uid:
+            return False
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
         return False
 
 
