@@ -72,7 +72,7 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(out.getvalue().splitlines()[-1].startswith("✗ 安裝 Ollama 0.40.21"))  # the panel row fails too
 
     def test_one_run_owns_the_ollama_server(self):
-        with tempfile.TemporaryDirectory() as t, open("/tmp/bench-ollama-11588.lock", "w") as held:
+        with tempfile.TemporaryDirectory() as t, open(ollama.lock_path(11588), "w") as held:
             ollama.fcntl.flock(held, ollama.fcntl.LOCK_EX)
             with self.assertRaisesRegex(ValueError, "another benchmark run"), ollama.serve(MODEL, 1, Path(t, "l"), port=11588):
                 pass

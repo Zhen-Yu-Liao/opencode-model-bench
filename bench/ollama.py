@@ -9,6 +9,7 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -94,12 +95,16 @@ def stop(proc):
         proc.wait()
 
 
+def lock_path(port):
+    return os.path.join(tempfile.gettempdir(), f"bench-ollama-{port}-uid{os.getuid()}.lock")  # per user: no shared file
+
+
 @contextmanager
 def serve(m, concurrency, log, timeout=3600, port=PORT):
     """Yield the model with base_url pointing at the gateway; the Ollama server stops when the block ends."""
     log = Path(log)
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(f"/tmp/bench-ollama-{port}.lock", "w") as owner:  # one run owns the install and the port
+    with open(lock_path(port), "w") as owner:  # one run owns the install and the port
         try:
             fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
