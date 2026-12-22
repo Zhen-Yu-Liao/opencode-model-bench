@@ -109,7 +109,8 @@ class ServerTests(unittest.TestCase):
             env = {"PATH": fake_bin(t) + os.pathsep + os.environ["PATH"], "FAKE_OLLAMA_STATE": t,
                    "FAKE_OLLAMA_VRAM": vram, "BENCH_PANEL": "1",
                    "FAKE_OLLAMA_ANSWERS": str(Path(t, "a.json")), "OLLAMA_KV_CACHE_TYPE": "f16",
-                   "BENCH_OTHER_URL": "https://other.example/v1"}  # must not win over the server started here
+                   "BENCH_OTHER_URL": "https://other.example/v1", "OLLAMA_CONTEXT_LENGTH": "2048",
+                   "OLLAMA_GPU_OVERHEAD": "1"}  # the host must not win over this run's own settings
             Path(t, "a.json").write_text(json.dumps({"What is 2+2?": "4"}))
             out = io.StringIO()
             with unittest.mock.patch.dict(os.environ, env), redirect_stdout(out), unittest.mock.patch.object(
@@ -132,6 +133,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((env["OLLAMA_HOST"], env["OLLAMA_NUM_PARALLEL"]), ("127.0.0.1:11577", "4"))
         self.assertEqual((env["OLLAMA_KV_CACHE_TYPE"], env["OLLAMA_FLASH_ATTENTION"]), ("q8_0", "1"))
         self.assertEqual(env["OLLAMA_KEEP_ALIVE"], "-1")
+        self.assertEqual(("OLLAMA_CONTEXT_LENGTH" in env, env["OLLAMA_GPU_OVERHEAD"]), (False, "1"))  # unversioned: dropped
         download = [e for e in events if e["key"] == "q4:download"]
         self.assertEqual((download[-1]["state"], download[-1]["done"], download[-1]["total"]), ("done", 4.0, 4.0))
         engine = [e for e in events if e["key"] == "q4:engine"]

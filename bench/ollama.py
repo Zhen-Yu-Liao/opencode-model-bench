@@ -119,7 +119,9 @@ def started(m, concurrency, log, timeout, port):
     base, key, label = f"http://127.0.0.1:{port}", f"{m['id']}:engine", f"{m['id']}：啟動 Ollama 並載入模型"
     if alive(base):
         raise ValueError(f"port {port} already has an Ollama server; restart the runtime and run again")
-    env = {**os.environ, **DEFAULT_ENV, **{k: str(v) for k, v in m.get("ollama_env", {}).items()},
+    keep = ollamacfg.SPEED_ENV  # an inherited answer-affecting OLLAMA_* is not in the fingerprint: drop it
+    host = {k: v for k, v in os.environ.items() if not k.startswith("OLLAMA_") or k in keep}
+    env = {**host, **DEFAULT_ENV, **{k: str(v) for k, v in m.get("ollama_env", {}).items()},
            "OLLAMA_HOST": f"127.0.0.1:{port}", "OLLAMA_NUM_PARALLEL": str(concurrency)}
     with log.open("a", encoding="utf-8") as out:
         proc = subprocess.Popen(["ollama", "serve"], env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)

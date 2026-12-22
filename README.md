@@ -28,7 +28,7 @@
 - `engine_version`：要安裝的 Ollama 版本（必填，固定版本才能重現）；`ollama_model`：模型 tag，量化等級就在 tag 裡。
 - `think`：Ollama 的 think 值（`false`、`low`、`high`、`xhigh`…）；`context` 是 num_ctx、`max_tokens` 是 num_predict（要比 context 小，留位置給題目）；採樣參數照常寫在 `sampling`。
 - `ollama_options`：其他請求參數，例如 `{"draft_num_predict": 2}`；`ollama_env`：`OLLAMA_*` 伺服器設定，例如 `{"OLLAMA_KV_CACHE_TYPE": "q8_0"}`。`concurrency` 就是 `OLLAMA_NUM_PARALLEL`。
-- 只影響速度的設定（`draft_num_predict`、平行數、`OLLAMA_KEEP_ALIVE` 等）不會開新版本；KV cache 精度、think、tag、context 會。
+- 只影響速度的設定（`draft_num_predict`、平行數、`OLLAMA_KEEP_ALIVE` 等）不會開新版本；KV cache 精度、think、tag、context 會。會影響答案的 `OLLAMA_*` 只認模型 JSON 裡寫的，Colab 環境變數裡的同名設定不會帶進伺服器。
 - 請求經過一個本機轉接層送到 Ollama 原生的 `/api/chat`，因為 Ollama 自己的 OpenAI 相容端點會丟掉 think 等級、top_k 和 Ollama 參數；單輪題和 OpenCode 的 agent 題（含工具呼叫）都走這條。
 - 載入後會檢查模型有多少在 GPU 上；不到 100% 時進度面板會用警告顏色標出來，因為放在 CPU 的部分會明顯變慢。
 
