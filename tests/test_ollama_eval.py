@@ -45,6 +45,7 @@ class OllamaRunTests(unittest.TestCase):
                              "grade", "report"} <= keys, keys)
             self.assertNotIn("[####", out.getvalue())  # the panel replaces the per-answer text lines
             data.save(Path(t, "store/results/q4_test-gpu_v1/ollama_weights.json"), {"digest": "sha256-older-weights"})
+            next(Path(t, "store/results/q4_test-gpu_v1/attempts").glob("*.json")).unlink()  # one answer still to ask
             with unittest.mock.patch.dict(os.environ, env), redirect_stdout(out := io.StringIO()):
                 code = bench_eval.main(["run", "--config", str(Path(t, "eval.json")), "--store", str(Path(t, "store")),
                                         "--out", str(Path(t, "out"))])
