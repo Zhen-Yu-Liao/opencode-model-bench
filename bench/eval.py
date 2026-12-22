@@ -74,6 +74,10 @@ def same_weights(folder, digest):
 
 def run_one(cfg, a, m, folder, n, qs, later):
     """Start one model's server, ask everything, stop it; False if it did not finish (the next model still runs)."""
+    if not evalrun.remaining(folder, qs, cfg):  # a resumed run must not start (or download) a finished model
+        status.emit(f"{m['id']}:engine", f"{m['id']}：已完成", note="全部題目都答過了，不用再啟動", state="done", force=True)
+        print(f"{m['id']}: 全部題目都答過了，略過啟動", flush=True)
+        return True
     concurrency = cap = int(m.get("concurrency", cfg.get("concurrency", 1)))
     if m["fit"] is not None:
         if not m["fit"]["fits"]:

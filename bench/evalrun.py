@@ -17,6 +17,13 @@ def done(path, q):
     return saved.get("prompt_sha256") == q["prompt_sha256"] and saved["status"] not in RETRY
 
 
+def remaining(folder, qs, cfg):
+    """Answers still to collect, quality and the speed sample; 0 means the model need not be started at all."""
+    jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
+    left = sum(not done(folder / "attempts" / packs.attempt_name(u, r), qs[u]) for u, r in jobs)
+    return left + sum(not done(folder / "speed" / packs.attempt_name(u, 0), qs[u]) for u in packs.sample_of(cfg, qs) or ())
+
+
 def record(path, q, repeat, model, meta, result):
     data.save(path, {"uid": q["uid"], "repeat": repeat, "benchmark": q["benchmark"],
                      "category": q.get("category"), "prompt_sha256": q["prompt_sha256"],
