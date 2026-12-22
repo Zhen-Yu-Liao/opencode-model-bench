@@ -87,14 +87,22 @@ def private_tmp(uid):
     return path
 
 
+KILL_ALL = "import os, signal\ntry:\n    os.kill(-1, signal.SIGKILL)\nexcept ProcessLookupError:\n    pass"
+
+
 def sweep(uid):
     """Kill every process the run's uid left behind (kill -1 as that uid spares only the killer itself)."""
-    subprocess.run(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--", "kill", "-9", "-1"],
-                   capture_output=True, timeout=10)
-    for _ in range(100):  # SIGKILL is not instant: wait until they are gone, so a cgroup can be removed after
-        if not any(owned(pid, uid) for pid in os.listdir("/proc") if pid.isdigit()):
+    for _ in range(100):  # again until none is left: a process forking during kill(-1) can escape one pass
+        kill = [sys.executable, "-I", "-c", KILL_ALL]  # kill(2) itself: kill(1) parses "-1" differently by version
+        subprocess.run(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--", *kill],
+                       capture_output=True, timeout=10)
+        if not leftovers(uid):  # SIGKILL is not instant: wait until they are gone, so a cgroup can be removed after
             return
         time.sleep(0.05)
+
+
+def leftovers(uid):
+    return [pid for pid in os.listdir("/proc") if pid.isdigit() and owned(pid, uid)]
 
 
 def owned(pid, uid):

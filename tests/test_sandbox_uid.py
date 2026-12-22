@@ -42,7 +42,8 @@ class UidSandboxTests(unittest.TestCase):
         with sandbox.workdir() as w:
             sandbox.run("setsid sleep 30 & (sleep 31 &) ; true", cwd=w, shell=True, timeout=3)
             uid = os.stat(w).st_uid
-        self.assertFalse(any(sandboxuid.owned(p, uid) for p in os.listdir("/proc") if p.isdigit()))
+        left = {p: Path(f"/proc/{p}/status").read_text()[:300] for p in sandboxuid.leftovers(uid)}
+        self.assertEqual(left, {})
 
     def test_a_zombie_waiting_on_an_outside_parent_is_not_a_leftover(self):  # CI: orphans reaped late
         uid, code = sandboxuid.fresh_uid(), "import os, time\npid = os.fork() or os._exit(0)\nprint(pid, flush=True)\ntime.sleep(9)"
