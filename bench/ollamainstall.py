@@ -13,9 +13,9 @@ INSTALLER = "https://ollama.com/install.sh"  # OLLAMA_VERSION picks the release 
 
 
 def installed():
-    exe = shutil.which("ollama")
     try:
-        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20) if exe else None
+        found = shutil.which("ollama")
+        out = subprocess.run(["ollama", "--version"], capture_output=True, text=True, timeout=20) if found else None
     except (OSError, subprocess.SubprocessError):
         return None
     found = re.findall(r"version is (\S+)", (out.stdout + out.stderr) if out else "")
