@@ -1,0 +1,13 @@
+{
+  "hf_repo": "thinkingmachines/Inkling-2-Mini",
+  "max_tokens": 32768,
+  "context": 40960,
+  "vllm_args": [
+    "--enable-prefix-caching"
+  ],
+  "chat_template_kwargs": {
+    "reasoning_effort": "max"
+  },
+  "reasoning_parser": "inkling",
+  "notes": "Official checkpoint only: NVFP4 and MXFP8 mixed weights (about 20 GB, no BF16 release); vLLM 0.35.0 or newer, and A100 runs it with BF16 expert activations. Reasoning at max (0.99). Sampling is not published, so the model's generation_config is used. context is set because the config gives no max_position_embeddings in text_config. No tool parser: agent tasks do not run on Colab."
+}

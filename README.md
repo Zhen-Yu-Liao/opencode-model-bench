@@ -4,7 +4,7 @@
 
 ## 快速上手：在 Colab 從零跑完一輪
 
-1. **打開 notebook**：PR 合併進 main 之後，按下方「Open In Colab」徽章。合併前改開分支版 <https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/feat/ollama-progress/notebooks/eval.ipynb>。第 1 格已經設好這個分支和四個模型（gemma4-26b-a4b、qwen3.8-27b、muse-glimmer-1.5、用 Ollama 跑的 qwen4-35b-a3b），四份模型 JSON 在 `configs/models/`，第一次會複製到你的 Drive，所以搶到 GPU 後可以直接從上跑到下。
+1. **打開 notebook**：PR 合併進 main 之後，按下方「Open In Colab」徽章。合併前改開分支版 <https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/feat/ollama-progress/notebooks/eval.ipynb>。第 1 格已經設好這個分支和五個模型（gemma4-26b-a4b、qwen3.8-27b、muse-glimmer-1.5、用 Ollama 跑的 qwen4-35b-a3b、inkling-2-mini），五份模型 JSON 在 `configs/models/`；Colab 不能隔離網路，所以預設不跑 agent 題包，第一次會複製到你的 Drive，所以搶到 GPU 後可以直接從上跑到下。
 2. **選 GPU**：「執行階段 > 變更執行階段類型」選 GPU。Qwen3-8B 這類 8B 模型（bf16 約 16 GB 權重）用 L4 或 A100；T4 只有 16 GB，只放得下約 4B 以下或量化過的模型。放不下時第 6 格會在開跑前說明並跳過，不會跑到一半才失敗。
 3. **HF_TOKEN（要跑 GPQA、HLE 才需要）**：先到 Hugging Face 的 GPQA 與 HLE 資料集頁面同意條款，再到 Colab 左側「密鑰」新增 `HF_TOKEN`，並打開「筆記本存取權」。沒有 token 時這兩個題包會略過，其他照跑。
 4. **題庫不用自己放**：第 5 格會把公開 benchmark 下載、整理成題包，存到 `MyDrive/LLMBench/suites/<題包>/<版本>/`；已經在 Drive 上的不會重抓。原創 agent 題包 `agentic-core` 在 repo 裡。

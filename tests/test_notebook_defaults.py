@@ -17,7 +17,7 @@ def settings():
 class NotebookDefaultsTests(unittest.TestCase):
     def test_every_listed_model_has_a_ready_json_that_loads(self):
         models = settings()["MODELS"]
-        self.assertEqual(len(models), 4)
+        self.assertEqual(len(models), 5)
         for name, file in models.items():
             path = data.ROOT / "configs/models" / file
             self.assertTrue(path.exists(), file)
@@ -30,6 +30,7 @@ class NotebookDefaultsTests(unittest.TestCase):
         scope = settings()
         self.assertRegex(scope["VLLM_VERSION"], r"^\d+\.\d+\.\d+$")
         self.assertTrue(scope["FREE_DISK"])
+        self.assertFalse({"agentic-core", "aider-polyglot-python"} & set(scope["PACKS"]))  # Colab cannot isolate them
         ast.parse("".join(CELLS[3]["source"]))  # the copy step is valid Python
 
 
