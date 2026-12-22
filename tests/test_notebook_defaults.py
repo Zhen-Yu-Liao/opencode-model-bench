@@ -50,8 +50,31 @@ class NotebookDefaultsTests(unittest.TestCase):
             finally:
                 os.chdir(here)
             self.assertTrue(Path(t, "models/new-model.json").exists())  # made from the example, for the user to edit
+            os.chdir(data.ROOT)
+            try:  # still the example on the next run: it stops again rather than testing the example model
+                with self.assertRaisesRegex(RuntimeError, "new-model.json"):
+                    exec("".join(CELLS[3]["source"]), {**scope, "MODELS": {"new-model": "new-model.json"}})
+            finally:
+                os.chdir(here)
             self.assertEqual(json.loads(Path(t, "models/gemma4-26b-a4b.json").read_text())["hf_repo"],
                              "google/gemma-4-26B-A4B-it")
+
+    def test_an_unedited_example_copy_is_replaced_by_the_repo_json(self):
+        here = os.getcwd()
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "models").mkdir()
+            shutil.copy(data.ROOT / "configs/models/example-vllm.json", Path(t, "models/inkling-2-mini.json"))
+            Path(t, "models/qwen3.8-27b.json").write_text('{"hf_repo": "my/edited"}')  # the user's own edit stays
+            scope = {"MODELS": {"inkling-2-mini": "inkling-2-mini.json", "qwen3.8-27b": "qwen3.8-27b.json"},
+                     "D": Path(t), "Path": Path, "shutil": shutil, "json": json}
+            os.chdir(data.ROOT)
+            try:
+                exec("".join(CELLS[3]["source"]), scope)
+            finally:
+                os.chdir(here)
+            self.assertEqual(json.loads(Path(t, "models/inkling-2-mini.json").read_text())["hf_repo"],
+                             "thinkingmachines/Inkling-2-Mini")
+            self.assertEqual(json.loads(Path(t, "models/qwen3.8-27b.json").read_text())["hf_repo"], "my/edited")
 
 
 if __name__ == "__main__":

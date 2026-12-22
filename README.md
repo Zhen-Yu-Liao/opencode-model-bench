@@ -8,7 +8,7 @@
 2. **選 GPU**：「執行階段 > 變更執行階段類型」選 GPU。Qwen3-8B 這類 8B 模型（bf16 約 16 GB 權重）用 L4 或 A100；T4 只有 16 GB，只放得下約 4B 以下或量化過的模型。放不下時第 6 格會在開跑前說明並跳過，不會跑到一半才失敗。
 3. **HF_TOKEN（要跑 GPQA、HLE 才需要）**：先到 Hugging Face 的 GPQA 與 HLE 資料集頁面同意條款，再到 Colab 左側「密鑰」新增 `HF_TOKEN`，並打開「筆記本存取權」。沒有 token 時這兩個題包會略過，其他照跑。
 4. **題庫不用自己放**：第 5 格會把公開 benchmark 下載、整理成題包，存到 `MyDrive/LLMBench/suites/<題包>/<版本>/`；已經在 Drive 上的不會重抓。原創 agent 題包 `agentic-core` 在 repo 裡。
-5. **模型 JSON**：每個要測的模型一份，放在 `MyDrive/LLMBench/models/`。第一次執行第 3 格會從 `configs/models/` 的同名檔複製（沒有同名檔時會從 `example-vllm.json`，檔名含 ollama 時從 `example-ollama.json` 建一份，然後停下來請你先把裡面的模型改掉，不會拿範例的模型去跑）。自己寫一份時最少要有：
+5. **模型 JSON**：每個要測的模型一份，放在 `MyDrive/LLMBench/models/`。第一次執行第 3 格會從 `configs/models/` 的同名檔複製（沒有同名檔時會從 `example-vllm.json`，檔名含 ollama 時從 `example-ollama.json` 建一份，然後停下來請你先把裡面的模型改掉，不會拿範例的模型去跑；Drive 上的檔案若還是沒改過的範例、而 repo 有同名設定，會自動換成 repo 的）。自己寫一份時最少要有：
 
    ```json
    {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384, "reasoning_parser": "qwen3", "tool_parser": "hermes"}
