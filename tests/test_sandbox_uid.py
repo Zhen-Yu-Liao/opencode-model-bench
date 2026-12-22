@@ -57,6 +57,11 @@ class UidSandboxTests(unittest.TestCase):
             p.kill()
             p.wait()
 
+    def test_a_python_under_a_closed_folder_is_refused_with_a_reason(self):
+        with unittest.mock.patch.object(sys, "prefix", "/root/.pyenv/versions/3.14"):
+            self.assertIn("Python lives under /root", sandbox.probe()[0])
+        self.assertEqual(os.stat("/root").st_mode & 0o7777, self.modes["/root"])  # refused before closing
+
     def test_agent_episodes_are_refused_not_run_unlimited(self):
         with self.assertRaisesRegex(RuntimeError, "network isolation"):
             sandbox.run(["-c", "print('ran')"], loopback=True)

@@ -63,10 +63,19 @@ def fresh_uid():
 def prefix(uid, loopback, paths):
     if loopback:
         raise RuntimeError("this runtime forbids network isolation, so agent episodes cannot be limited to the model")
+    inside(paths)
     close(paths)
     close(SHARED, 0o002)  # shared scratch: no new files from the sandbox's uids (runs get a private TMPDIR)
     return ["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--bounding-set=-all", "--inh-caps=-all",
             "--no-new-privs", "--", sys.executable, "-I", "-c", SECCOMP]
+
+
+def inside(paths):
+    """Refuse an interpreter under a folder about to be closed: the run could not load it (e.g. /root/.pyenv)."""
+    homes = {os.path.realpath(d) for d in (sys.prefix, sys.base_prefix, os.path.dirname(sys.executable))}
+    for p in filter(None, map(os.path.realpath, filter(None, paths))):
+        if any(h == p or h.startswith(p + os.sep) for h in homes):
+            raise RuntimeError(f"Python lives under {p}, which this sandbox closes; run with a system Python")
 
 
 def close(paths, bits=0o077):
