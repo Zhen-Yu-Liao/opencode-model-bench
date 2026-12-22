@@ -18,10 +18,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-NOBODY = 65534
+from . import sandboxuid
+from .sandboxuid import NOBODY, OWNERS, workdir  # noqa: F401  (workdir is public here)
+
 REPO = str(Path(__file__).resolve().parents[1])  # task sources and hidden checks; without root also the grader itself
 PROTECTED = ("/content/drive", "/root", str(Path.home()), REPO)
-SCRATCH_MB, WORK_MB, OUTPUT_BYTES = 256, 512, 1 << 20
+SCRATCH_MB, OUTPUT_BYTES = 256, 1 << 20
 SCRATCH = ("/tmp", "/dev/shm")  # replaced by fresh empty tmpfs inside, so a home there hides nothing
 
 
@@ -30,9 +32,11 @@ LOOPBACK = ("import fcntl, socket, struct; s = socket.socket(); f = struct.unpac
             "struct.pack('16sH14s', b'lo', 0, b'')))[1]; fcntl.ioctl(s, 0x8914, struct.pack('16sH14s', b'lo', f | 1, b''))")
 
 
-def prefix(paths=PROTECTED, loopback=False):
+def prefix(paths=PROTECTED, loopback=False, uid=NOBODY):
     """New network, mount and PID namespaces with the private folders hidden under empty tmpfs; as root the
     child then becomes uid nobody, without root it stays the caller inside an unprivileged user namespace, with no capabilities."""
+    if sandboxuid.active():  # e.g. Colab: a fresh uid and a seccomp filter instead
+        return sandboxuid.prefix(uid, loopback, paths)
     if shutil.which("unshare") is None:
         raise RuntimeError("Code grading needs util-linux unshare for network isolation")
     up = f"{shlex.quote(sys.executable)} -I -c {shlex.quote(LOOPBACK)} || exit 97; " if loopback else ""  # no bridge without lo
@@ -69,11 +73,25 @@ def limits(cpu_s, memory_mb, data_mb=None, cap=None):
 
 def run(args, stdin="", timeout=6, memory_mb=2048, cwd=None, shell=False, env=None, loopback=False, data_mb=None, cap=None, hide=PROTECTED):
     """Run `python -I args...` (or `bash -c args` with shell=True) in the sandbox: (status, stdout, stderr)."""
-    base = prefix(hide, loopback=loopback)
+    solo = sandboxuid.active()  # this run's uid is its own, no PID namespace
+    uid = OWNERS.get(cwd) or (sandboxuid.fresh_uid() if solo else NOBODY)
+    base = prefix(hide, loopback=loopback, uid=uid)
     cmd = [*base, "bash", "-c", args] if shell else [*base, sys.executable, "-I", *args]
     path = ":".join(dict.fromkeys([os.path.dirname(sys.executable), "/usr/local/bin", "/usr/bin", "/bin"]))
     env = {"PATH": path, "PYTHONHASHSEED": "0", "HOME": cwd or "/tmp", "LANG": "C.UTF-8",
            "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
+    tmp = sandboxuid.private_tmp(uid) if solo else None  # /tmp is shared without a mount namespace
+    if solo:
+        env.update(BENCH_SANDBOX_OWN_UID=str(uid), TMPDIR=tmp, USER=f"sandbox{uid}")
+    try:
+        return launch(cmd, env, cwd, stdin, timeout, memory_mb, data_mb, cap)
+    finally:
+        if solo:
+            sandboxuid.sweep(uid)
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def launch(cmd, env, cwd, stdin, timeout, memory_mb, data_mb, cap):
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:  # bounded by RLIMIT_FSIZE
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env, cwd=cwd,  # nosemgrep
                              preexec_fn=limits(int(timeout) + 1, memory_mb, data_mb, cap))
@@ -126,25 +144,3 @@ def probe(paths=PROTECTED):
     if status != "ok":
         return [f"probe failed: {status} {err.strip()[-200:]}"]
     return [x for x in out.strip().split(",") if x]
-
-
-class workdir:
-    """A temporary folder only the sandbox user (and root) can use; a size-limited tmpfs when root."""
-
-    def __enter__(self):
-        root = os.geteuid() == 0
-        base = "/var/tmp" if os.path.isdir("/var/tmp") else None  # /tmp is replaced inside the sandbox
-        self.path, self.mounted = tempfile.mkdtemp(prefix="bench-sandbox-", dir=base), False
-        if root:
-            opts = f"size={WORK_MB}m,mode=700,uid={NOBODY},gid={NOBODY}"
-            self.mounted = subprocess.run(["mount", "-t", "tmpfs", "-o", opts, "tmpfs", self.path],
-                                          capture_output=True).returncode == 0
-            if not self.mounted:
-                os.chown(self.path, NOBODY, NOBODY)
-        os.chmod(self.path, 0o700)
-        return self.path
-
-    def __exit__(self, *exc):
-        if self.mounted:
-            subprocess.run(["umount", "-l", self.path], capture_output=True)
-        shutil.rmtree(self.path, ignore_errors=True)

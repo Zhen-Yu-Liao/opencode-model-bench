@@ -131,6 +131,10 @@ class RelayTests(unittest.TestCase):
 
     @unittest.skipUnless(sandbox.probe() == [], "sandbox unavailable here")
     def test_no_bridge_runs_without_loopback(self):
+        if sandbox.sandboxuid.active():  # no network isolation: never started
+            with self.assertRaises(RuntimeError):
+                sandbox.run(["-c", "print('ran')"], loopback=True)
+            return
         with unittest.mock.patch.object(sandbox, "LOOPBACK", "raise SystemExit(1)"):
             status, out, _ = sandbox.run(["-c", "print('ran')"], loopback=True)
         self.assertEqual((status, out), ("error", ""))

@@ -49,6 +49,10 @@ class SandboxTests(unittest.TestCase):
             Path(private, "secret").write_text("x")
             look = (f"import os, socket\nprint([n for _, n in socket.if_nameindex()])\ntry:\n    print(os.listdir({private!r}))\n"
                     "except PermissionError:\n    print('hidden')")  # a firewall cannot fake a lone loopback device
+            if sandbox.sandboxuid.active():  # no network namespace: sockets are refused instead
+                look = look.replace("print([n for _, n in socket.if_nameindex()])", "socket.socket()")
+                self.assertIn("Operation not permitted", sandbox.run(["-c", look], hide=(private,))[2])
+                return
             self.assertEqual(sandbox.run(["-c", look], hide=(private,))[1].split(), ["['lo']", "hidden"])
 
     def test_traversable_folder_counts_as_reachable(self):
@@ -65,7 +69,8 @@ class SandboxTests(unittest.TestCase):
             self.assertEqual(status, "error")  # past the 16 MB file limit the writer is killed
             Path(w, "long.py").write_text("print('WRONG')\nprint(' ' * 2_000_000)\nprint(42)")
             self.assertEqual(sandbox.run(["long.py"], cwd=w)[0], "output_limit")  # a cut stdout is never complete
-            self.assertEqual(sandbox.run(["tmp.py"], cwd=w)[0], "ok")
+            ns = not sandbox.sandboxuid.active()  # a private /tmp, or no writing to the shared one
+            self.assertEqual(sandbox.run(["tmp.py"], cwd=w)[0], "ok" if ns else "error")
         self.assertFalse(Path("/tmp/bench-escape-check").exists())
 
     @unittest.skipUnless(os.geteuid() == 0, "the process cap applies to the uid nobody child")

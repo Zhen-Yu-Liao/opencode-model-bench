@@ -127,7 +127,8 @@ def main():
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 0: no ptrace, /proc/<pid>/mem or fd access by the same uid
     spec = json.loads(sys.stdin.read())
-    sealed = libc.prctl(3, 0, 0, 0, 0) == 0 and os.getpid() == 1  # PR_GET_DUMPABLE; init of the PID namespace
+    solo = os.getpid() == 1 or os.environ.get("BENCH_SANDBOX_OWN_UID") == str(os.getuid())  # PID ns init, or own uid
+    sealed = libc.prctl(3, 0, 0, 0, 0) == 0 and solo  # PR_GET_DUMPABLE, and it can reach every other process
     global CLIENT, ROOT
     CLIENT, ROOT = Client(spec["source"]), tempfile.mkdtemp(prefix="check-")
     write(ROOT, spec["files"])
@@ -138,7 +139,7 @@ def main():
     tally = Tally()
     code = pytest.main([*[os.path.join(ROOT, t) for t in spec["tests"]], "-q", "-p", "no:cacheprovider", "--noconftest",
                         "-c", os.devnull, "--rootdir", ROOT, "--import-mode=importlib"], plugins=[tally])
-    if os.getpid() == 1:  # from the namespace's init: kill every other process, the model's included
+    if solo:  # kill every other process of the sandbox, the model's included
         with contextlib.suppress(ProcessLookupError, ChildProcessError):
             os.kill(-1, signal.SIGKILL)
             while True:

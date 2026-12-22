@@ -13,6 +13,9 @@ jobs:
       - run: python -m pip install pytest  # agent tasks check their work with pytest, as on Colab
       # The pinned OpenCode binary (hash-checked), so the agent tests run the real harness.
       - run: sudo -E env "PATH=$PATH" python -c "from bench import ocagent; print(ocagent.install())"
-      # Code grading runs as root in Colab (namespaces, uid nobody); run the tests the same way.
+      # Code grading runs as root, as on Colab; where unshare works it uses namespaces and uid nobody.
       - run: sudo -E env "PATH=$PATH" BENCH_OPENCODE=/opt/opencode/opencode python -m unittest discover -s tests -v
       - run: python -m bench demo --out runs/ci
+      # Colab refuses unshare even to root: rerun the isolation tests through the fresh-uid + seccomp fallback.
+      # Last, because that sandbox takes write access to /tmp away from other users.
+      - run: sudo -E env "PATH=$PATH" BENCH_SANDBOX=uid python -m pytest -q -p no:cacheprovider tests/test_agent_isolation.py tests/test_code.py tests/test_rpc.py tests/test_sandbox_uid.py
