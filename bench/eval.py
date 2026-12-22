@@ -74,7 +74,7 @@ def same_weights(folder, digest):
 
 def run_one(cfg, a, m, folder, n, qs, later):
     """Start one model's server, ask everything, stop it; False if it did not finish (the next model still runs)."""
-    concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
+    concurrency = cap = int(m.get("concurrency", cfg.get("concurrency", 1)))
     if m["fit"] is not None:
         if not m["fit"]["fits"]:
             status.emit(f"{m['id']}:engine", f"{m['id']}：略過", note=m["fit"]["reason"], state="failed")
@@ -84,7 +84,12 @@ def run_one(cfg, a, m, folder, n, qs, later):
     meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
             "served_name": m["served_name"]}
     try:
-        with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
+        seqs = cap if m["engine"] == "vllm" else concurrency  # the server may batch up to the cap; vLLM then
+        with launch.endpoint(m, seqs, folder / "engine.log", a.port) as live:  # says how many really fit
+            if live.get("kv_concurrency"):
+                concurrency = launch.batch(live, cap, concurrency)
+                print(f"{m['id']}: vLLM 實際可放 {live['kv_concurrency']:.1f} 個完整長度的請求，同時答 {concurrency} 題",
+                      flush=True)
             if live.get("ollama_digest"):
                 meta["ollama_digest"] = same_weights(folder, live["ollama_digest"])
             done = evalrun.run_model(folder, live, qs, cfg, meta, concurrency)

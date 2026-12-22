@@ -1,4 +1,5 @@
 """Start (or connect to) the endpoint for one model JSON."""
+import re
 import time
 from contextlib import contextmanager
 from importlib import metadata
@@ -7,6 +8,8 @@ from tempfile import TemporaryDirectory
 
 from . import data, ollama, weights
 from .serve import serve
+
+REPORTED = re.compile(r"Maximum concurrency for [\d,]+ tokens per request: ([\d.]+)x")
 
 
 def engine_version(m):
@@ -49,13 +52,32 @@ def endpoint(m, concurrency, log, port=8000, timeout=3600):
         data.save(spec, {"engine": "vllm", "weights": m["hf_repo"], "served_name": m["served_name"],
                          "port": port, "extra_args": vllm_args(m, concurrency)})
         watch, start = weights.Watch(m, log), time.monotonic()
+        offset = Path(log).stat().st_size if Path(log).is_file() else 0  # the log keeps earlier starts
         try:
             with serve(spec, log, timeout=timeout, watch=watch) as url:
                 watch.ready(time.monotonic() - start)
-                managed = {**m, "base_url": url}
+                managed = {**m, "base_url": url, "kv_concurrency": reported(log, offset)}
                 managed.pop("base_url_env", None)  # direct.endpoint prefers the env var: point it at this server
                 yield managed
         except (RuntimeError, TimeoutError, ValueError, OSError) as exc:
             if not watch.up:  # failures after start-up belong to the run, not to the server starting
                 watch.failed(exc)
             raise
+
+
+def reported(log, offset=0):
+    """How many full-length requests vLLM itself says fit (it knows sliding-window and linear-attention layers,
+    which the plan counts as full attention); None if this start did not log it."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(offset)
+            found = REPORTED.findall(f.read().decode("utf-8", "replace"))
+    except OSError:
+        return None
+    return float(found[-1]) if found else None
+
+
+def batch(live, cap, planned):
+    """Requests to keep in flight: about two full-length requests per slot vLLM reports, as the plan allows."""
+    kv = live.get("kv_concurrency")
+    return max(1, min(cap, int(2 * kv))) if kv else planned

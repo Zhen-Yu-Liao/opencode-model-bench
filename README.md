@@ -89,7 +89,7 @@ CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳�
 
 1. 執行階段選 GPU；GPQA 與 HLE 需要在 Colab「密鑰」存 `HF_TOKEN`（帳號要先同意兩個資料集的條款）。
 2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/example-vllm.json` 複製。
-3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
+3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。這個估算把每一層都當完整注意力層算，對有滑動視窗或線性注意力層的模型（例如 Gemma 4）會偏保守，所以 vLLM 啟動後改用它自己報的「能放幾個完整長度請求」再乘 2 當同時答題數，上限是 `CONCURRENCY`。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
 4. 想先確認環境，把 `SMOKE_TEST = True`，只跑內建的 12 題。
 
 模型 JSON 常用欄位：`hf_repo`、`revision`、`quantization`、`dtype`、`max_tokens`、`context`（不寫時取 max_tokens 加最長題目，進位到 4096）、`sampling`（不寫的值讀模型的 generation_config）、`chat_template_kwargs`、`reasoning_parser`、`vllm_args`（例如 `["--kv-cache-dtype", "fp8"]`）、`concurrency`。已經在別處啟動的服務用 `"engine": "endpoint"` 和 `base_url`。
