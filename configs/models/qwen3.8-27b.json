@@ -1,0 +1,22 @@
+{
+  "hf_repo": "Qwen/Qwen3.8-27B",
+  "max_tokens": 32768,
+  "vllm_args": [
+    "--enable-prefix-caching"
+  ],
+  "chat_template_kwargs": {
+    "enable_thinking": true,
+    "reasoning_effort": "xhigh"
+  },
+  "reasoning_parser": "qwen3",
+  "tool_parser": "qwen3_coder",
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "notes": "BF16, not quantized. Thinking at the highest effort; sampling from Qwen's thinking-mode recommendation."
+}
