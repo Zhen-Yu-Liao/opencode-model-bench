@@ -1,0 +1,16 @@
+.bp { font: 13px/1.45 system-ui, sans-serif; color: inherit; max-width: 880px; }
+.bp .top { font-weight: 600; margin: 2px 0 8px; }
+.bp .row { margin: 0 0 9px; }
+.bp .head { display: flex; gap: 8px; align-items: baseline; }
+.bp .lab { flex: 1; font-weight: 500; }
+.bp .num { font-variant-numeric: tabular-nums; opacity: .8; white-space: nowrap; }
+.bp .track { height: 8px; border-radius: 4px; background: rgba(128, 128, 128, .22); overflow: hidden; margin: 3px 0 2px; }
+.bp .fill { height: 100%; border-radius: 4px; background: #2f7de1; }
+.bp .done .fill { background: #2e9e5b; }
+.bp .failed .fill { background: #d64545; }
+.bp .warning .fill { background: #d08a16; }
+.bp .busy { width: 30%; animation: bpmove 1.4s ease-in-out infinite alternate; }
+@keyframes bpmove { from { margin-left: 0; } to { margin-left: 70%; } }
+.bp .note { opacity: .75; font-size: 12px; }
+.bp .failed .lab, .bp .failed .note { color: #d64545; opacity: 1; }
+.bp .warning .note { color: #b87508; opacity: 1; }

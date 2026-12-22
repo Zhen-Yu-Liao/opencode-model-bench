@@ -22,7 +22,7 @@ def ready(url, model):
 
 
 @contextmanager
-def serve(deployment_file, log, timeout=360):
+def serve(deployment_file, log, timeout=360, watch=None):
     cfg = load(deployment_file)
     if cfg["engine"] != "vllm":
         raise ValueError("Integrated launcher supports vLLM; connect to pre-started Ollama as an endpoint.")
@@ -50,6 +50,11 @@ def serve(deployment_file, log, timeout=360):
                 if ready(url, cfg["served_name"]):
                     yield url
                     return
+                if watch:  # progress for the notebook; it must never stop the server from starting
+                    try:
+                        watch()
+                    except Exception:  # noqa: BLE001
+                        pass
                 time.sleep(1)
             raise TimeoutError(f"vLLM not ready; see {path}")
         finally:

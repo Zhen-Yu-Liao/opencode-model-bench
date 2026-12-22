@@ -1,15 +1,23 @@
-"""Forward child output through the notebook kernel."""
+"""Forward child output through the notebook kernel; status events become a live progress panel."""
+import os
 import signal
 import subprocess
 
+from .panel import Panel
 
-def stream(cmd, **kwargs):
+
+def stream(cmd, panel=None, title="進度", **kwargs):
+    """Run cmd, printing its output; lines from bench.status update `panel` (a new one titled `title` if None)."""
+    own = panel is None
+    panel = panel or Panel(title)
+    env = {**(kwargs.pop("env", None) or os.environ), "BENCH_PANEL": "1", "PYTHONUNBUFFERED": "1"}
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, encoding="utf-8", errors="replace", bufsize=1,
-                          start_new_session=True, **kwargs) as proc:
+                          start_new_session=True, env=env, **kwargs) as proc:
         try:
             for line in proc.stdout:
-                print(line, end="", flush=True)
+                if not panel.feed(line.rstrip("\n")):
+                    print(line, end="", flush=True)
             return subprocess.CompletedProcess(cmd, proc.wait())
         except BaseException:
             if proc.poll() is None:
@@ -20,3 +28,6 @@ def stream(cmd, **kwargs):
                     proc.kill()
                     proc.wait()
             raise
+        finally:
+            if own:
+                panel.close()

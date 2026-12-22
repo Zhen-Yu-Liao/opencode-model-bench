@@ -4,7 +4,7 @@
 
 ## 快速上手：在 Colab 從零跑完一輪
 
-1. **打開 notebook**：PR 合併進 main 之後，按下方「Open In Colab」徽章。合併前改開分支版 <https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/feat/ifbench-opencode/notebooks/eval.ipynb>，並把第 1 格的 `BRANCH` 改成 `'feat/ifbench-opencode'`（合併後改回 `'main'`）。
+1. **打開 notebook**：PR 合併進 main 之後，按下方「Open In Colab」徽章。合併前改開分支版 <https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/feat/ollama-progress/notebooks/eval.ipynb>，並把第 1 格的 `BRANCH` 改成 `'feat/ollama-progress'`（合併後改回 `'main'`）。
 2. **選 GPU**：「執行階段 > 變更執行階段類型」選 GPU。Qwen3-8B 這類 8B 模型（bf16 約 16 GB 權重）用 L4 或 A100；T4 只有 16 GB，只放得下約 4B 以下或量化過的模型。放不下時第 6 格會在開跑前說明並跳過，不會跑到一半才失敗。
 3. **HF_TOKEN（要跑 GPQA、HLE 才需要）**：先到 Hugging Face 的 GPQA 與 HLE 資料集頁面同意條款，再到 Colab 左側「密鑰」新增 `HF_TOKEN`，並打開「筆記本存取權」。沒有 token 時這兩個題包會略過，其他照跑。
 4. **題庫不用自己放**：第 5 格會把公開 benchmark 下載、整理成題包，存到 `MyDrive/LLMBench/suites/<題包>/<版本>/`；已經在 Drive 上的不會重抓。原創 agent 題包 `agentic-core` 在 repo 裡。
@@ -20,6 +20,21 @@
 8. **正式跑**：改回 `SMOKE_TEST = False`，再從上到下執行。第 6 格印出每個模型會接續、開始或開新版本，以及 GPU 放不放得下；第 7 格開始評測，進度直接顯示在輸出裡。
 9. **斷線或中斷後續跑**：重新連上後從第 1 格依序執行到第 7 格即可，已經寫進 Drive 的題目會跳過。改了會影響答案的設定（採樣、max_tokens、量化、vLLM 版本、context）會自動開新版本資料夾，不會跟舊結果混在一起。
 10. **看結果**：第 8 格在 notebook 裡顯示 dashboard，檔案存在 `MyDrive/LLMBench/reports/latest/dashboard.html`（同資料夾有 `summary.json` 與 `attempts.csv`）。只想重出報表時，執行第 1、2、3、5、6、8 格就好（第 6 格只做檢查），不會再呼叫模型；原始作答在 `MyDrive/LLMBench/store/`。
+
+### 用 Ollama 跑 GGUF 模型
+
+模型 JSON 寫 `"engine": "ollama"`，Ollama 會在這個執行階段裡安裝、下載模型、載入，評測完就關掉。範例是 `configs/models/example-ollama.json`（Qwen4 35B-A3B 的 Q4_K_M），MODELS 的檔名含 `ollama` 時第 3 格會從它複製。
+
+- `engine_version`：要安裝的 Ollama 版本（必填，固定版本才能重現）；`ollama_model`：模型 tag，量化等級就在 tag 裡。
+- `think`：Ollama 的 think 值（`false`、`low`、`high`、`xhigh`…）；`context` 是 num_ctx、`max_tokens` 是 num_predict（要比 context 小，留位置給題目）；採樣參數照常寫在 `sampling`。
+- `ollama_options`：其他請求參數，例如 `{"draft_num_predict": 2}`；`ollama_env`：`OLLAMA_*` 伺服器設定，例如 `{"OLLAMA_KV_CACHE_TYPE": "q8_0"}`。`concurrency` 就是 `OLLAMA_NUM_PARALLEL`。
+- 只影響速度的設定（`draft_num_predict`、平行數、`OLLAMA_KEEP_ALIVE` 等）不會開新版本；KV cache 精度、think、tag、context 會。
+- 請求經過一個本機轉接層送到 Ollama 原生的 `/api/chat`，因為 Ollama 自己的 OpenAI 相容端點會丟掉 think 等級、top_k 和 Ollama 參數；單輪題和 OpenCode 的 agent 題（含工具呼叫）都走這條。
+- 載入後會檢查模型有多少在 GPU 上；不到 100% 時進度面板會用警告顏色標出來，因為放在 CPU 的部分會明顯變慢。
+
+### 進度面板
+
+第 4、5、7、8 格都有即時面板：每個階段一列，顯示進度條、數量、已用時間、預估剩餘時間和目前狀態。第 7 格依序顯示：整體（第幾個模型）、下載權重（GB）、啟動引擎（vLLM 會顯示它最新的一行記錄，例如正在編譯 CUDA graph）、作答（本次完成、截斷、錯誤各幾題）、速度量測、評分、報表。剩餘時間只用這次看到的進度估算，接續上次的題目不會讓它看起來比較快。第 1 格的 `FREE_DISK = True` 會在一個 vLLM 模型評測完後刪掉它的權重，避免多個大模型塞滿磁碟。
 
 ## v0.3：從空白 Colab 開始
 

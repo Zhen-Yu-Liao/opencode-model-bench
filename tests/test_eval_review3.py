@@ -73,7 +73,7 @@ class ThirdReview(unittest.TestCase):
         import unittest.mock
 
         @contextlib.contextmanager
-        def fake_serve(spec, log, timeout):
+        def fake_serve(spec, log, timeout, watch=None):  # watch: start-up progress for the notebook
             yield "http://127.0.0.1:8000/v1"
         os.environ["BENCH_REMOTE_URL"] = "https://remote.example/v1"
         try:

@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import data, evalrun, fit, launch, modelcfg, packs, scoring, storage, storelock
+from . import data, evalrun, fit, launch, modelcfg, packs, scoring, status, storage, storelock, weights
 
 
 def config(path, overrides, only):
@@ -60,6 +60,31 @@ def plan(cfg, store, write=False):
     return qs, rows
 
 
+def run_one(cfg, a, m, folder, n, qs, later):
+    """Start one model's server, ask everything, stop it; False if it did not finish (the next model still runs)."""
+    concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
+    if m["fit"] is not None:
+        if not m["fit"]["fits"]:
+            status.emit(f"{m['id']}:engine", f"{m['id']}：略過", note=m["fit"]["reason"], state="failed")
+            print(f"Skipped {m['id']}: {m['fit']['reason']}", flush=True)
+            return False
+        concurrency = m["fit"]["concurrency"]
+    meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
+            "served_name": m["served_name"]}
+    try:
+        with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
+            meta.update({"ollama_digest": live["ollama_digest"]} if live.get("ollama_digest") else {})
+            done = evalrun.run_model(folder, live, qs, cfg, meta, concurrency)
+    except (RuntimeError, TimeoutError, OSError, ValueError) as exc:  # this model only: go on with the next
+        print(f"{m['id']} stopped: {exc}", flush=True)
+        return False
+    if done and cfg.get("free_disk") and m["engine"] == "vllm" and all(o.get("hf_repo") != m["hf_repo"] for o in later):
+        if weights.free(m["hf_repo"]):
+            status.emit(f"{m['id']}:download", f"{m['id']}：下載權重", note="已評測完，刪掉權重騰出磁碟空間 · "
+                        + status.disk_note(), state="done", force=True)
+    return done
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("cmd", choices=["plan", "run", "report"])
@@ -83,19 +108,14 @@ def main(argv=None):
         qs, rows = plan(cfg, store, write=True)
         ok = True
         for i, (m, folder, n, _, _, _, _) in enumerate(rows, 1):
+            status.emit("models", "整體進度（模型依序評測）", i - 1, len(rows), "個", f"現在：{m['id']} v{n}", force=True)
             print(f"Model {i}/{len(rows)}: {m['id']} v{n}", flush=True)
-            concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
-            if m["fit"] is not None:
-                if not m["fit"]["fits"]:
-                    print(f"Skipped {m['id']}: {m['fit']['reason']}", flush=True)
-                    ok = False
-                    continue
-                concurrency = m["fit"]["concurrency"]
-            meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
-                    "served_name": m["served_name"]}
-            with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
-                ok = evalrun.run_model(folder, live, qs, cfg, meta, concurrency) and ok
+            ok = run_one(cfg, a, m, folder, n, qs, [r[0] for r in rows[i:]]) and ok
+        status.emit("models", "整體進度（模型依序評測）", len(rows), len(rows), "個",
+                    "全部跑完" if ok else "有模型沒有跑完，見上方訊息", "done" if ok else "warning")
+        status.emit("report", "評分並產生報表", note="評分中", force=True)
         scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
+        status.emit("report", "評分並產生報表", note=str(Path(a.out) / "dashboard.html"), state="done")
     return 0 if ok else 2
 
 

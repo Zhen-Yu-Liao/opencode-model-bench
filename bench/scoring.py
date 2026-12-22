@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import data, evaldash, grade, ifbench_rules, lcb, sandbox
+from . import data, evaldash, grade, ifbench_rules, lcb, sandbox, status
 
 WRONG = {"truncated", "timeout", "request_error"}  # the model's fault: scored as incorrect
 COLUMNS = ["model", "model_version", "gpu", "folder", "uid", "benchmark", "category", "repeat", "status",
@@ -63,18 +63,18 @@ def judge(q, a, code=None):
 
 def collect(store, qs, sample=None):
     rows, code = [], CodeGrader(store)
-    for folder in sorted(Path(store, "results").glob("*_v*")):
-        if not (folder / "model.json").exists():
+    files = [(folder, phase, f) for folder in sorted(Path(store, "results").glob("*_v*"))
+             if (folder / "model.json").exists() for phase in ("attempts", "speed")
+             for f in sorted((folder / phase).glob("*.json"))]
+    for i, (folder, phase, f) in enumerate(files, 1):
+        a = data.load(f)
+        q = qs.get(a["uid"])
+        status.emit("grade", "評分（程式題會實際執行測試）", i, len(files), "份答案", folder.name)
+        if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
             continue
-        for phase in ("attempts", "speed"):
-            for f in sorted((folder / phase).glob("*.json")):
-                a = data.load(f)
-                q = qs.get(a["uid"])
-                if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
-                    continue
-                if phase == "speed" and sample is not None and a["uid"] not in sample:
-                    continue  # timed before questions were added: no longer in the shared sample
-                rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
+        if phase == "speed" and sample is not None and a["uid"] not in sample:
+            continue  # timed before questions were added: no longer in the shared sample
+        rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
     return rows
 
 
