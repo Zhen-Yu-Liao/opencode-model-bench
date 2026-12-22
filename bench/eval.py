@@ -126,9 +126,7 @@ def main(argv=None):
             ok = run_one(cfg, a, m, folder, n, qs, [r[0] for r in rows[i:]]) and ok
         status.emit("models", "整體進度（模型依序評測）", len(rows), len(rows), "個",
                     "全部跑完" if ok else "有模型沒有跑完，見上方訊息", "done" if ok else "warning")
-        status.emit("report", "評分並產生報表", note="評分中", force=True)
         scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
-        status.emit("report", "評分並產生報表", note=str(Path(a.out) / "dashboard.html"), state="done")
     return 0 if ok else 2
 
 

@@ -71,15 +71,31 @@ class OllamaRunTests(unittest.TestCase):
             self.assertIn("bad stopped: vLLM stopped", out.getvalue())
             self.assertEqual(len(list(Path(t, "store/results/good_g_v1/attempts").glob("*.json"))), 12)
 
-    def test_a_finished_model_frees_its_weights(self):
-        with tempfile.TemporaryDirectory() as t, unittest.mock.patch.dict(os.environ, {"HF_HUB_CACHE": t}):
+    def test_a_finished_model_frees_its_weights_and_the_report_finishes(self):
+        import contextlib
+        answers = {q["prompt"]: q["demo_answer"] for q in SMOKE}
+        with tempfile.TemporaryDirectory() as t, FakeModel(answers) as fake, \
+                unittest.mock.patch.dict(os.environ, {"HF_HUB_CACHE": t, "BENCH_PANEL": "1"}):
             Path(t, "models--org--m/blobs").mkdir(parents=True)
             Path(t, "models--org--m/blobs/x").write_bytes(b"0" * 10)
-            self.assertEqual(weights.size(weights.cache_dir("org/m")), 10)
-            self.assertTrue(weights.free("org/m"))
-            self.assertFalse(weights.cache_dir("org/m").exists())
-            self.assertFalse(weights.free("org/m"))
-
+            data.save(Path(t, "m.json"), {"hf_repo": "org/m", "revision": "a" * 40, "gpu_label": "g",
+                                          "served_name": "fake", "sampling": {"temperature": 0.6}})
+            data.save(Path(t, "eval.json"), {"suites": [{"repo": "suites/packs/smoke/v1"}], "fit_check": False,
+                                             "models": {"m": "m.json"}, "speed_sample": 0, "free_disk": True})
+            fake_serve = contextlib.contextmanager(lambda *a, **k: iter([fake.url]))
+            offline = unittest.mock.MagicMock(side_effect=OSError("offline"))
+            with unittest.mock.patch("bench.launch.serve", fake_serve), unittest.mock.patch("bench.fit.hub_facts", offline), \
+                    unittest.mock.patch("bench.modelcfg.hub", offline), redirect_stdout(io.StringIO()) as out:
+                code = bench_eval.main(["run", "--config", str(Path(t, "eval.json")), "--store", str(Path(t, "store")),
+                                        "--out", str(Path(t, "out"))])
+            self.assertEqual(code, 0)
+            self.assertFalse(weights.cache_dir("org/m").exists())  # deleted once the model was done
+            last = {}
+            for line in out.getvalue().splitlines():
+                if line.startswith(status.MARK):
+                    e = json.loads(line[len(status.MARK):])
+                    last[e["key"]] = e["state"]
+            self.assertEqual((last["grade"], last["report"]), ("done", "done"))
 
 if __name__ == "__main__":
     unittest.main()

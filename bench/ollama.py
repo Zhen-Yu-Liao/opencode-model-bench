@@ -4,6 +4,7 @@ Installs the release the model JSON pins, starts `ollama serve` on loopback with
 the model tag, loads it with the same options every request will use (so it is never reloaded), checks how much of
 it sits on the GPU, and puts the OpenAI-style gateway in front of it.
 """
+import fcntl
 import json
 import os
 import signal
@@ -98,6 +99,17 @@ def serve(m, concurrency, log, timeout=3600, port=PORT):
     """Yield the model with base_url pointing at the gateway; the Ollama server stops when the block ends."""
     log = Path(log)
     log.parent.mkdir(parents=True, exist_ok=True)
+    with open(f"/tmp/bench-ollama-{port}.lock", "w") as owner:  # one run owns the install and the port
+        try:
+            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("another benchmark run is using Ollama in this runtime; wait for it to finish") from None
+        with started(m, concurrency, log, timeout, port) as managed:
+            yield managed
+
+
+@contextmanager
+def started(m, concurrency, log, timeout, port):
     install(m["engine_version"], log)
     base, key, label = f"http://127.0.0.1:{port}", f"{m['id']}:engine", f"{m['id']}：啟動 Ollama 並載入模型"
     if alive(base):

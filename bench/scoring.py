@@ -114,7 +114,9 @@ def summarize(rows):
 
 def report(store, qs, out, sample=None, baseline=None):
     """Write summary.json, attempts.csv and dashboard.html together: all are built first, then swapped in."""
+    status.emit("report", "評分並產生報表", note="評分中", force=True)
     rows = collect(store, qs, sample)
+    status.emit("grade", "評分（程式題會實際執行測試）", len(rows), len(rows), "份答案", "評分完成", "done")
     result = summarize(rows)
     table = io.StringIO(newline="")
     writer = csv.DictWriter(table, COLUMNS, extrasaction="ignore")
@@ -128,4 +130,5 @@ def report(store, qs, out, sample=None, baseline=None):
     for name in files:
         os.replace(out / f".{name}.new", out / name)
     print(f"{out / 'summary.json'} ({len(rows)} answers), {out / 'dashboard.html'}")
+    status.emit("report", "評分並產生報表", note=str(out / "dashboard.html"), state="done")
     return 0

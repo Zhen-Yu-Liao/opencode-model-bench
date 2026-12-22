@@ -1,9 +1,11 @@
 """The model JSON fields for the Ollama engine, and which of them open a new version."""
+import io
 import os
 import sys
 import tempfile
 import unittest
 import unittest.mock
+from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -47,8 +49,8 @@ class ConfigTests(unittest.TestCase):
 
     def test_the_installed_version_is_read_from_the_client(self):
         with tempfile.TemporaryDirectory() as t, unittest.mock.patch.dict(
-                os.environ, {"PATH": fake_bin(t) + os.pathsep + os.environ["PATH"]}):
-            self.assertEqual(ollamainstall.installed(), "0.40.21")
+                os.environ, {"PATH": fake_bin(t) + os.pathsep + os.environ["PATH"], "FAKE_OLLAMA_VERSION": "9.8.7"}):
+            self.assertEqual(ollamainstall.installed(), "9.8.7")
 
 
     def test_an_untagged_name_is_found_on_the_gpu_list(self):
@@ -65,8 +67,15 @@ class ConfigTests(unittest.TestCase):
                 unittest.mock.patch.object(ollamainstall, "urlopen", page), \
                 unittest.mock.patch.object(ollamainstall.subprocess, "run", hang), \
                 unittest.mock.patch.object(ollamainstall.shutil, "which", lambda _: "/bin/zstd"):
-            with self.assertRaisesRegex(RuntimeError, "over 30 minutes"):
+            with self.assertRaisesRegex(RuntimeError, "over 30 minutes"), redirect_stdout(out := io.StringIO()):
                 ollamainstall.install("0.40.21", Path(t, "log"))
+        self.assertTrue(out.getvalue().splitlines()[-1].startswith("✗ 安裝 Ollama 0.40.21"))  # the panel row fails too
+
+    def test_one_run_owns_the_ollama_server(self):
+        with tempfile.TemporaryDirectory() as t, open("/tmp/bench-ollama-11588.lock", "w") as held:
+            ollama.fcntl.flock(held, ollama.fcntl.LOCK_EX)
+            with self.assertRaisesRegex(ValueError, "another benchmark run"), ollama.serve(MODEL, 1, Path(t, "l"), port=11588):
+                pass
 
 
 if __name__ == "__main__":

@@ -56,6 +56,14 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(sink.getvalue(), "hello\n")
         self.assertEqual((panel.rows["k"]["done"], panel.rows["k"]["note"]), (1, "half"))
+        with redirect_stdout(io.StringIO()) as sink:  # an empty env stays empty: no inherited secrets
+            colab.stream(["/usr/bin/env"], panel=panel, env={})
+        self.assertEqual(sorted(sink.getvalue().split()), ["BENCH_PANEL=1", "PYTHONUNBUFFERED=1"])
+
+    def test_a_warning_row_stops_its_clock(self):
+        panel = Panel(out=[])
+        panel.feed(event("w", state="warning", note="60% 在 GPU"))
+        self.assertIsNotNone(panel.rows["w"]["ended"])
 
 
 class StatusTests(unittest.TestCase):

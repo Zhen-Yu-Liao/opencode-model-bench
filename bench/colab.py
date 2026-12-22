@@ -10,7 +10,8 @@ def stream(cmd, panel=None, title="進度", **kwargs):
     """Run cmd, printing its output; lines from bench.status update `panel` (a new one titled `title` if None)."""
     own = panel is None
     panel = panel or Panel(title)
-    env = {**(kwargs.pop("env", None) or os.environ), "BENCH_PANEL": "1", "PYTHONUNBUFFERED": "1"}
+    env = kwargs.pop("env", None)
+    env = {**(os.environ if env is None else env), "BENCH_PANEL": "1", "PYTHONUNBUFFERED": "1"}  # {} stays empty
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, encoding="utf-8", errors="replace", bufsize=1,
                           start_new_session=True, env=env, **kwargs) as proc:

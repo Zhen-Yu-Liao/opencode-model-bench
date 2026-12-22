@@ -56,7 +56,7 @@ class Panel:
         row = self.rows.setdefault(key, {"first": now, "base": done, "ended": None})
         if row["base"] is None and done is not None:
             row["first"], row["base"] = now, done
-        if state in {"done", "failed"} and row["ended"] is None:
+        if state in {"done", "failed", "warning"} and row["ended"] is None:
             row["ended"] = now
         if state == "running":
             row["ended"] = None
