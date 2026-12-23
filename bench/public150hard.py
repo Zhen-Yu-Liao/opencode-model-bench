@@ -2,7 +2,7 @@
 
 Both are drawn in a seeded random order from the officially harder questions, and a question is only skipped for a
 reason that does not depend on any model: its official answer cannot be recomputed from the files, or another reading
-gives another answer (KramaBench); its official solution does not pass without network, or needs a machine larger than
+gives another answer (KramaBench); its official solution does not pass without network (or only writes the answer down, with no tool in the image to find it), or it needs a machine larger than
 the test bed (Terminal-Bench). The skipped ids are listed below.
 """
 import base64
