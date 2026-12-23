@@ -72,7 +72,8 @@ def episode(model, q, timeout, version, files_of, write_tree):
     tree, task = files_of(spec), q["id"].removeprefix("tb-")
     with tempfile.TemporaryDirectory(prefix="bench-relay-", dir="/var/tmp") as sockets:
         binary = ocagent.binary()
-        made = docker("run", "-d", "--network", "none", "--memory", "4g", "--cpus", "1", "-v", f"{PYTHON}:{PYTHON}:ro",
+        made = docker("run", "-d", "--network", "none", "--memory", "4g", "--cpus", "1", "--ulimit", "fsize=4000000000",
+                      "-v", f"{PYTHON}:{PYTHON}:ro",
                       "-v", f"{binary}:{binary}:ro", "-v", f"{sockets}:{sockets}", "--entrypoint", "sleep", spec["image"], "7200",
                       timeout=600)
         cid = made.stdout.strip()
