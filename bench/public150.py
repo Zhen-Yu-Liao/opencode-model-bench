@@ -11,7 +11,7 @@ import random
 import re
 from pathlib import Path
 
-from . import packrows, packs, public150agent
+from . import packrows, packs, public150agent, public150hard
 from .public150agent import quota
 
 MAX_SIDE = 2048  # larger pictures are scaled down, the same way for every model
@@ -117,7 +117,9 @@ SPECS = {"zebralogic": (zebralogic, "WildEval/ZebraLogic", "Apache-2.0 (ZeroEval
          "dabench": (public150agent.dabench, "infiagent/DABench", "Apache-2.0"),
          "spreadsheetbench": (public150agent.spreadsheet, "KAKA22/SpreadsheetBench", "CC BY-SA 4.0"),
          "optibench": (public150agent.optibench, "CullenZhao/OptiBench-Separate", "MIT"),
-         "longbench-v2": (public150agent.longbench, "zai-org/LongBench-v2", "Apache-2.0")}
+         "longbench-v2": (public150agent.longbench, "zai-org/LongBench-v2", "Apache-2.0"),
+         "kramabench": (public150hard.kramabench, "eugenie-y/KramaBench", "see github.com/mitdbg/KramaBench"),
+         "terminalbench": (public150hard.terminalbench, "harborframework/terminal-bench-2.1", "Apache-2.0")}
 
 
 def main():

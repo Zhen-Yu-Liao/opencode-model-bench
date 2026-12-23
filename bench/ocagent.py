@@ -101,9 +101,11 @@ def setup_problem(model):
     return None
 
 
-def run(model, prompt, work, timeout):
-    """Run OpenCode in `work`; returns a dict with the answer, status, events and relay counters."""
-    with tempfile.TemporaryDirectory(prefix="bench-relay-", dir="/var/tmp") as tmp:
+def run(model, prompt, work, timeout, launch=None, sockets="/var/tmp"):
+    """Run OpenCode in `work`; returns a dict with the answer, status, events and relay counters.
+
+    `launch(program, env, timeout)` starts it somewhere other than the sandbox (dockerenv), which must see `sockets`."""
+    with tempfile.TemporaryDirectory(prefix="bench-relay-", dir=sockets) as tmp:
         os.chmod(tmp, 0o711)
         sock = str(Path(tmp, "model.sock"))
         with relay.Relay(model, sock, timeout) as live:
@@ -112,8 +114,9 @@ def run(model, prompt, work, timeout):
             env = {**ENV, "OPENCODE_CONFIG_CONTENT": json.dumps(config(model))}
             with memcap.Cap(TOTAL_MB) as cap:
                 memory_cap = cap.label()  # before the cgroup is removed on exit
-                code, out, err = sandbox.run(["-c", relay.BRIDGE, *cmd], timeout=timeout, memory_mb=None, cwd=work,
-                                             env=env, loopback=True, data_mb=DATA_MB, cap=cap)
+                program = ["-c", relay.BRIDGE, *cmd]
+                code, out, err = launch(program, env, timeout) if launch else sandbox.run(
+                    program, timeout=timeout, memory_mb=None, cwd=work, env=env, loopback=True, data_mb=DATA_MB, cap=cap)
             stats = dict(live.stats)
     lines = out.splitlines()
     answer, errors, tokens, _ = events.metrics(lines)

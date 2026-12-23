@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import agentcheck, ocagent, sandbox
+from . import agentcheck, dockerenv, ocagent, sandbox
 
 VERSION = f"opencode-{ocagent.VERSION}"
 UIDS = queue.SimpleQueue()  # episodes running at once each hold their own uid, so they cannot touch each other
@@ -74,6 +74,8 @@ def solve(model, q, timeout):
                 "agent_passed": None, "check_output": ""}
     uid = UIDS.get()
     try:
+        if q["grader"].get("image"):
+            return dockerenv.episode(model, q, timeout, VERSION, files_of, write_tree)
         return episode(model, q, timeout, uid)
     finally:
         UIDS.put(uid)
