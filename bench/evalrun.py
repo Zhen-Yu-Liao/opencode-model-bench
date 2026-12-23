@@ -3,7 +3,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from threading import Lock
 
-from . import agent, data, direct, packs
+from . import agent, data, direct, images, packs
 from .progress import Progress
 
 RETRY = direct.INFRA | {"skipped", "setup_error"}  # saved but asked again on the next run
@@ -22,6 +22,19 @@ def remaining(folder, qs, cfg):
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     left = sum(not done(folder / "attempts" / packs.attempt_name(u, r), qs[u]) for u, r in jobs)
     return left + sum(not done(folder / "speed" / packs.attempt_name(u, 0), qs[u]) for u in packs.sample_of(cfg, qs) or ())
+
+
+def held(folder, cfg):
+    """Agent tasks for this model run on another machine through this server and have not reported back yet."""
+    return bool(cfg.get("hold_s")) and not (folder / "agent_done").exists()
+
+
+def hold(folder, cfg, live):
+    """Keep the server up until the other machine writes agent_done (or hold_s has passed)."""
+    start = time.monotonic()
+    while held(folder, cfg) and time.monotonic() - start < cfg["hold_s"]:
+        print(f"{folder.name}: 等 agent 題跑完（已等 {int(time.monotonic() - start) // 60} 分鐘）", flush=True)
+        time.sleep(30)
 
 
 def record(path, q, repeat, model, meta, result):
@@ -44,7 +57,7 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
         def submit():
             for u, r in queue:
                 q = qs[u]
-                job = (agent.solve, q) if q["grader"]["kind"] == "agent" else (direct.chat, q["prompt"])
+                job = (agent.solve, q) if q["grader"]["kind"] == "agent" else (direct.chat, images.chat_prompt(q))
                 running[pool.submit(job[0], model, job[1], cfg["timeout_s"])] = (u, r)
                 return True
             return False
@@ -72,6 +85,8 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
 
 
 def run_model(folder, model, qs, cfg, meta, concurrency=None):
+    if held(folder, cfg):  # tells the other machine where this model is served
+        data.save(folder / "agent_url.json", {k: model[k] for k in ("base_url", "served_name")})
     concurrency = max(1, int(concurrency or model.get("concurrency", cfg.get("concurrency", 1))))
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     started = time.time()

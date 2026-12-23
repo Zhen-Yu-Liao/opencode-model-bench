@@ -2,8 +2,8 @@
 
 Each run gets a fresh unprivileged uid, no capabilities, no_new_privs and a seccomp filter that refuses network
 sockets; the private folders are closed by their permissions instead of being masked. Afterwards every process
-of that uid is killed, which a PID namespace would otherwise do. sandbox.probe() still decides whether it is safe.
-Agent episodes need the model over local TCP, which this cannot limit to the model, so they are refused here.
+of that uid is killed, as a PID namespace would do. sandbox.probe() still decides whether it is safe. Agent episodes are
+refused here: they need the model over local TCP, which this cannot limit to the model.
 """
 import os
 import secrets
@@ -43,10 +43,8 @@ os.execvp(sys.argv[1], sys.argv[1:])
 @lru_cache(maxsize=1)
 def namespaces():
     """True where unshare works (the normal sandbox); forced off by BENCH_SANDBOX=uid for tests."""
-    if os.environ.get("BENCH_SANDBOX") == "uid":
-        return False
     try:
-        return subprocess.run(["unshare", "-n", "--fork", "true"], capture_output=True, timeout=10).returncode == 0
+        return os.environ.get("BENCH_SANDBOX") != "uid" and subprocess.run(["unshare", "-n", "--fork", "true"], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -128,16 +126,18 @@ def owned(pid, uid):
 class workdir:
     """A temporary folder only the sandbox user (and root) can use; a size-limited tmpfs when root."""
 
+    def __init__(self, uid=None):
+        self.wanted = uid
+
     def __enter__(self):
-        root = os.geteuid() == 0
         base = "/var/tmp" if os.path.isdir("/var/tmp") else None  # /tmp is replaced inside the sandbox
         self.path, self.mounted = tempfile.mkdtemp(prefix="bench-sandbox-", dir=base), False
-        self.uid = fresh_uid() if active() else NOBODY
+        self.uid = fresh_uid() if active() else self.wanted or NOBODY
         OWNERS[self.path] = self.uid  # every run in this folder uses its uid
-        if root:
+        if os.geteuid() == 0:
             opts = f"size={WORK_MB}m,mode=700,uid={self.uid},gid={self.uid}"
-            self.mounted = subprocess.run(["mount", "-t", "tmpfs", "-o", opts, "tmpfs", self.path],
-                                          capture_output=True).returncode == 0
+            mount = ["mount", "-t", "tmpfs", "-o", opts, "tmpfs", self.path]
+            self.mounted = subprocess.run(mount, capture_output=True).returncode == 0
             if not self.mounted:
                 os.chown(self.path, self.uid, self.uid)
         os.chmod(self.path, 0o700)

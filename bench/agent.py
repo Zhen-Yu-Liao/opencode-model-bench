@@ -3,9 +3,11 @@
 OpenCode (ocagent.py) works in the task's workspace with its own tools; when it stops (done, out of time or
 context), the hidden tests run in a check process its code cannot reach (agentcheck.py).
 """
+import base64
 import gzip
 import json
 import os
+import queue
 import threading
 import time
 from pathlib import Path
@@ -13,7 +15,9 @@ from pathlib import Path
 from . import agentcheck, ocagent, sandbox
 
 VERSION = f"opencode-{ocagent.VERSION}"
-EPISODE = threading.Lock()  # every episode runs as the same uid, so two at once could touch each other
+UIDS = queue.SimpleQueue()  # episodes running at once each hold their own uid, so they cannot touch each other
+for slot in range(max(1, int(os.environ.get("BENCH_AGENT_PARALLEL", "1")))):
+    UIDS.put(sandbox.NOBODY - slot)
 NOTE = ("\n\nYou are working without a human: nobody can answer questions, there is no internet access and "
         "nothing can be installed. Python 3 with pytest is available. Finish the task completely, then stop.")
 
@@ -29,7 +33,7 @@ def write_tree(root, files):
         if not path.resolve().is_relative_to(Path(root).resolve()):
             raise ValueError(f"task file escapes the workspace: {rel}")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_bytes(base64.b64decode(text["base64"]) if isinstance(text, dict) else text.encode("utf-8"))
         path.chmod(0o777 if rel.endswith(".sh") else 0o666)
     for d in [p for p in Path(root).rglob("*") if p.is_dir()]:
         d.chmod(0o777)
@@ -68,14 +72,17 @@ def solve(model, q, timeout):
     if problem:
         return {"status": "setup_error", "answer": "", "error": problem, "total_s": 0, "agent_version": VERSION,
                 "agent_passed": None, "check_output": ""}
-    with EPISODE:
-        return episode(model, q, timeout)
+    uid = UIDS.get()
+    try:
+        return episode(model, q, timeout, uid)
+    finally:
+        UIDS.put(uid)
 
 
-def episode(model, q, timeout):
+def episode(model, q, timeout, uid=None):
     spec, start = q["grader"], time.perf_counter()
     tree = files_of(spec)
-    with sandbox.workdir() as work:
+    with sandbox.workdir(uid) as work:
         write_tree(work, tree["workspace"])
         intro = f"{q['prompt']}\n\nFiles in the working directory:\n{listing(work) or '(empty)'}{NOTE}"
         r = ocagent.run(model, intro, work, timeout)

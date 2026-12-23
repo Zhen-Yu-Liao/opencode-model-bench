@@ -1,4 +1,5 @@
 """Pull the final answer out of free-form model output, the way common benchmark harnesses do."""
+import json
 import re
 from fractions import Fraction
 
@@ -102,3 +103,19 @@ def code(text, lang="python"):
     tagged = [body for tag, body in blocks if tag.lower() in {lang, "py", "python3"}]
     picked = tagged or [body for _, body in blocks]
     return picked[-1] if picked else None
+
+
+def zebra(text, solution):
+    """ZebraLogic grid: the last JSON object with every house and attribute right (case and spaces ignored)."""
+    norm = lambda v: re.sub(r"[\s_]+", " ", str(v)).strip().casefold()  # noqa: E731
+    want = {norm(house): {norm(k): norm(v) for k, v in row.items()} for house, row in solution.items()}
+    decoder = json.JSONDecoder()
+    for start in reversed([m.start() for m in re.finditer(r"\{", text)]):
+        try:
+            got = decoder.raw_decode(text[start:])[0]
+            got = got.get("solution", got)
+            if len(got) == len(want) and all(isinstance(r, dict) for r in got.values()):
+                return {norm(h): {norm(k): norm(v) for k, v in r.items()} for h, r in got.items()} == want
+        except (ValueError, AttributeError, RecursionError):
+            continue
+    return False

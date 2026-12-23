@@ -42,6 +42,8 @@ def score(spec, response):
         return re.fullmatch(spec["value"], value) is not None
     if kind == "ifeval":
         return all(ifeval(name, opts, value) for name, opts in spec["checks"])
+    if kind == "zebra":
+        return answers.zebra(value, spec["value"])
     if kind == "choice":
         return answers.choice(value, spec["letters"]) == spec["value"]
     if kind == "math":

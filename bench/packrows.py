@@ -79,9 +79,9 @@ def ifbench(row):
             "grader": {"kind": "ifbench", "ids": ids, "kwargs": kwargs, "prompt": row["prompt"]}}
 
 
-def livecodebench(row):
+def livecodebench(row, levels=("medium", "hard")):
     """Returns (question, {asset path: gzipped tests}) or None."""
-    if row["difficulty"] not in {"medium", "hard"}:
+    if row["difficulty"] not in levels:
         return None
     tests = json.loads(row["public_test_cases"]) + lcb.private_tests(row["private_test_cases"])
     meta = json.loads(row.get("metadata") or "{}")

@@ -16,6 +16,12 @@ def text(content):
     return content if isinstance(content, str) else ""
 
 
+def images(content):
+    """Base64 bodies of the data-URI image parts, as the native API takes them (their place in the text is lost)."""
+    urls = [(p.get("image_url") or {}).get("url", "") for p in content if isinstance(p, dict)] if isinstance(content, list) else []
+    return [u.split(";base64,", 1)[1] for u in urls if u.startswith("data:image/") and ";base64," in u]
+
+
 def messages(items):
     out, names = [], {}  # names: tool_call_id -> function name, for the native tool_name field
     for m in items if isinstance(items, list) else []:
@@ -23,6 +29,9 @@ def messages(items):
             continue
         role = "system" if m.get("role") == "developer" else m.get("role")
         msg = {"role": role, "content": text(m.get("content"))}
+        pictures = images(m.get("content"))
+        if pictures:
+            msg["images"] = pictures
         if role == "assistant":
             thinking = m.get("reasoning_content") or m.get("reasoning")
             if isinstance(thinking, str) and thinking:

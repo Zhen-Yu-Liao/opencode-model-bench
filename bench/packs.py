@@ -8,7 +8,7 @@ from pathlib import Path
 from . import data
 
 AGENT_HARNESS = "opencode-2.5.1"  # a new harness version re-runs the agent tasks, nothing else
-GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent"}
+GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent", "zebra"}
 
 
 def root_of(cfg):
@@ -62,7 +62,7 @@ def prompt_key(q):
     """What an answer depends on; an agent task also depends on its files and check command."""
     g = q["grader"]
     if g["kind"] != "agent":
-        return data.digest(q["prompt"])
+        return data.digest([q["prompt"], [i["sha256"] for i in q["images"]]]) if q.get("images") else data.digest(q["prompt"])
     return data.digest([q["prompt"], g["files_sha256"], g.get("checks"), g.get("remote"), g.get("max_steps", 30),
                         AGENT_HARNESS])
 
@@ -85,6 +85,8 @@ def questions(cfg):
             for key in ("tests", "files"):  # assets of code and agent questions
                 if key in q["grader"]:
                     q = {**q, "grader": {**q["grader"], f"{key}_path": str(folder / q["grader"][key])}}
+            if q.get("images"):  # [{"file", "sha256"}]: the prompt marks each one's place as <image N>
+                q = {**q, "images": [{**i, "path": str(folder / i["file"])} for i in q["images"]]}
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
                         "repeats": repeats, "prompt_sha256": prompt_key(q)}
     if not out:

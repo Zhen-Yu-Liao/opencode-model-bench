@@ -141,7 +141,7 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
 
 def prompt_tokens(qs):
     """Conservative token estimate of the longest prompt: one token per 3 UTF-8 bytes, plus chat overhead."""
-    return max((len(q["prompt"].encode("utf-8")) // 3 + 64 for q in qs.values()), default=0)
+    return max((len(q["prompt"].encode("utf-8")) // 3 + 64 + 4096 * len(q.get("images", [])) for q in qs.values()), default=0)
 
 
 def describe(name, p):

@@ -74,7 +74,7 @@ def same_weights(folder, digest):
 
 def run_one(cfg, a, m, folder, n, qs, later):
     """Start one model's server, ask everything, stop it; False if it did not finish (the next model still runs)."""
-    if not evalrun.remaining(folder, qs, cfg):  # a resumed run must not start (or download) a finished model
+    if not evalrun.remaining(folder, qs, cfg) and not evalrun.held(folder, cfg):  # a resumed run must not start (or download) a finished model
         status.emit(f"{m['id']}:engine", f"{m['id']}：已完成", note="全部題目都答過了，不用再啟動", state="done", force=True)
         print(f"{m['id']}: 全部題目都答過了，略過啟動", flush=True)
         return True
@@ -91,7 +91,7 @@ def run_one(cfg, a, m, folder, n, qs, later):
         seqs = cap if m["engine"] == "vllm" else concurrency  # the server may batch up to the cap; vLLM then
         with launch.endpoint(m, seqs, folder / "engine.log", a.port) as live:  # says how many really fit
             if live.get("kv_concurrency"):
-                concurrency = launch.batch(live, cap, concurrency)
+                concurrency = launch.batch(live, cap, concurrency, cfg.get("batch_factor", 2))
                 print(f"{m['id']}: vLLM 實際可放 {live['kv_concurrency']:.1f} 個完整長度的請求，同時答 {concurrency} 題",
                       flush=True)
             if live.get("speculative"):  # lossless speed-up; kept in each answer for the record
@@ -99,6 +99,7 @@ def run_one(cfg, a, m, folder, n, qs, later):
             if live.get("ollama_digest"):
                 meta["ollama_digest"] = same_weights(folder, live["ollama_digest"])
             done = evalrun.run_model(folder, live, qs, cfg, meta, concurrency)
+            evalrun.hold(folder, cfg, live)
     except (RuntimeError, TimeoutError, OSError, ValueError, subprocess.SubprocessError) as exc:  # this model only
         print(f"{m['id']} stopped: {exc}", flush=True)
         return False

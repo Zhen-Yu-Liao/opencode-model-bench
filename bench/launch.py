@@ -83,7 +83,7 @@ def reported(log):
     return float(found[-1]) if found else None
 
 
-def batch(live, cap, planned):
-    """Requests to keep in flight: about two full-length requests per slot vLLM reports, as the plan allows."""
+def batch(live, cap, planned, factor=2):
+    """Requests to keep in flight: about `factor` full-length requests per slot vLLM reports, as the plan allows."""
     kv = live.get("kv_concurrency")
-    return max(1, min(cap, int(2 * kv))) if kv else planned
+    return max(1, min(cap, int(factor * kv))) if kv else planned

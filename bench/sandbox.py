@@ -49,7 +49,7 @@ def prefix(paths=PROTECTED, loopback=False, uid=NOBODY):
         caps = ["setpriv", "--bounding-set=-all", "--inh-caps=-all", "--no-new-privs", "--"]
         return ["unshare", "-rnm", "--fork", "--pid", "--propagation", "private",
                 "sh", "-c", script, "sandbox", *caps]
-    drop = ["setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups", "--"]
+    drop = ["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--"]
     return ["unshare", "-nm", "--fork", "--pid", "--propagation", "private",
             "sh", "-c", script, "sandbox", *drop]
 
