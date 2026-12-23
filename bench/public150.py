@@ -11,7 +11,7 @@ import random
 import re
 from pathlib import Path
 
-from . import packrows, packs, public150agent, public150hard
+from . import packrows, packs, public150agent, public150hard, public150more
 from .public150agent import quota
 
 MAX_SIDE = 2048  # larger pictures are scaled down, the same way for every model
@@ -28,17 +28,17 @@ def rows_of(path, columns=None):
 def zebralogic(src):
     size = {s: name for name, (sizes, _) in ZEBRA.items() for s in sizes.split()}
     picked = quota(rows_of(src / "zebra.parquet"), lambda r: size[r["size"]], {k: n for k, (_, n) in ZEBRA.items()})
-    out = []
-    for level, r in picked:
-        head, table = r["solution"]["header"], r["solution"]["rows"]
-        blank = {f"House {row[0]}": dict.fromkeys(head[1:], "___") for row in table}
-        want = {f"House {row[0]}": dict(zip(head[1:], row[1:], strict=True)) for row in table}
-        prompt = (f"Solve this logic grid puzzle.\n\n{r['puzzle'].strip()}\n\nThink step by step. End your response with the "
-                  "complete solution as one JSON object in exactly this form, using the attribute values as they are written "
-                  f"in the puzzle:\n```json\n{json.dumps(blank, indent=1)}\n```")
-        out.append({"id": packrows.safe_id(r["id"]), "category": level, "prompt": prompt,
-                    "grader": {"kind": "zebra", "value": want}})
-    return out, {}
+    return [zebra_question(level, r) for level, r in picked], {}
+
+
+def zebra_question(level, r):
+    head, table = r["solution"]["header"], r["solution"]["rows"]
+    blank = {f"House {row[0]}": dict.fromkeys(head[1:], "___") for row in table}
+    want = {f"House {row[0]}": dict(zip(head[1:], row[1:], strict=True)) for row in table}
+    prompt = (f"Solve this logic grid puzzle.\n\n{r['puzzle'].strip()}\n\nThink step by step. End your response with the "
+              "complete solution as one JSON object in exactly this form, using the attribute values as they are written "
+              f"in the puzzle:\n```json\n{json.dumps(blank, indent=1)}\n```")
+    return {"id": packrows.safe_id(r["id"]), "category": level, "prompt": prompt, "grader": {"kind": "zebra", "value": want}}
 
 
 def livecodebench(src):
@@ -119,7 +119,9 @@ SPECS = {"zebralogic": (zebralogic, "WildEval/ZebraLogic", "Apache-2.0 (ZeroEval
          "optibench": (public150agent.optibench, "CullenZhao/OptiBench-Separate", "MIT"),
          "longbench-v2": (public150agent.longbench, "zai-org/LongBench-v2", "Apache-2.0"),
          "kramabench": (public150hard.kramabench, "eugenie-y/KramaBench", "see github.com/mitdbg/KramaBench"),
-         "terminalbench": (public150hard.terminalbench, "harborframework/terminal-bench-2.1", "Apache-2.0")}
+         "terminalbench": (public150hard.terminalbench, "harborframework/terminal-bench-2.1", "Apache-2.0"),
+         "zebralogic-extreme": (public150more.zebra_extreme, "WildEval/ZebraLogic", "Apache-2.0 (ZeroEval repository)"),
+         "hmmt": (public150more.hmmt, "MathArena/hmmt_feb_2026", "CC BY-NC-SA 4.0")}
 
 
 def main():
