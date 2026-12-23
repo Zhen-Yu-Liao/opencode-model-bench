@@ -105,7 +105,8 @@ class SpeculativeTests(unittest.TestCase):
             (drive / "models").mkdir(parents=True)
             git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, env=env)
             git("init", "-q")
-            old, new = '{"hf_repo": "org/a", "max_tokens": 10}\n', '{"hf_repo": "org/a", "max_tokens": 10, "x": 1}\n'
+            old = '{\n  "hf_repo": "org/a",\n  "max_tokens": 10,\n  "notes": "repo notes"\n}\n'
+            new = '{\n  "hf_repo": "org/a",\n  "max_tokens": 10,\n  "x": 1\n}\n'
             for name in ("a.json", "b.json"):
                 (repo / "configs/models" / name).write_text(old)
             git("add", "-A")
@@ -113,9 +114,11 @@ class SpeculativeTests(unittest.TestCase):
             for name in ("a.json", "b.json"):
                 (repo / "configs/models" / name).write_text(new)
             git("commit", "-qam", "new")
-            (drive / "models/a.json").write_text(old)  # copied from the old version, never edited
-            (drive / "models/b.json").write_text(old.replace("10", "20"))  # the user's own edit
-            scope = {"MODELS": {"a": "a.json", "b": "b.json"}, "D": drive, "Path": Path, "shutil": shutil,
+            (drive / "models/a.json").write_text('{"max_tokens": 10, "hf_repo": "org/a"}')  # same settings, no notes
+            (drive / "models/b.json").write_text('{"max_tokens": 20, "hf_repo": "org/a"}')  # the user's own edit
+            (drive / "models/c.json").write_text('{"hf_repo": "org/c"}')  # already current: left as written
+            (repo / "configs/models/c.json").write_text('{"hf_repo": "org/c", "notes": "n"}')
+            scope = {"MODELS": {"a": "a.json", "b": "b.json", "c": "c.json"}, "D": drive, "Path": Path, "shutil": shutil,
                      "json": json, "subprocess": subprocess}
             os.chdir(repo)
             try:
@@ -125,6 +128,7 @@ class SpeculativeTests(unittest.TestCase):
                 os.chdir(here)
             self.assertEqual((drive / "models/a.json").read_text(), new)
             self.assertIn("20", (drive / "models/b.json").read_text())
+            self.assertEqual((drive / "models/c.json").read_text(), '{"hf_repo": "org/c"}')
 
 
 if __name__ == "__main__":

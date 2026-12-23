@@ -106,7 +106,7 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 - 評分用 `concurrency` 併發跑；另外抽 `speed_sample` 題用單併發量 TTFT、每題秒數與 tok/s。
 - 結果在 `<store>/results/<模型>_<GPU>_v<N>/`。會改變答案的設定（權重、revision、量化、dtype、採樣參數、生成上限、thinking、chat template、reasoning／tool parser、引擎版本、context 上限）變了就開新版本；GPU 不同就換資料夾；併發數、顯存比例、port、timeout、新增題目都接著做。改回舊設定會回到舊版本。
 - `--speculative-config`（例如 qwen3.8 用的 MTP）是 vLLM 的拒絕取樣加速，答案分布不變，所以不開新版本；只寫 `method`、`num_speculative_tokens`、`model` 這類鍵才算，其他鍵（例如換接受方式）會開新版本。vLLM 帶著它啟動失敗時會自動拿掉再啟動一次，每題的紀錄有 `speculative` 欄位標出有沒有用到。
-- Drive 上的模型 JSON 若和 repo 某個舊版一字不差（從 repo 複製後沒改過），第 3 格會換成 repo 最新版；改過的保留不動。
+- Drive 上的模型 JSON 若和 repo 某個舊版設定相同（不管 notes、欄位順序和排版，也就是複製後沒改過），第 3 格會換成 repo 最新版；改過的保留不動。
 - 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源；讀不到（斷網）而 JSON 也沒寫採樣參數時直接停下，不會默默換成伺服器預設。
 - vLLM 模型沒寫 `revision`（或寫的是分支名）時，啟動前會查出該分支當下的 commit 並固定使用，所以 Hub 上的權重更新會開新版本；查不到就停下，請在 JSON 寫 commit hash。
 - 同一個 store 一次只能有一個 `run` 或 `report`（`results/.writer.lock`），第二個會直接停下並說明。
