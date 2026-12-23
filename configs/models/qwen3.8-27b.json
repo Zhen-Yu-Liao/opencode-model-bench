@@ -1,0 +1,23 @@
+{
+  "hf_repo": "Qwen/Qwen3.8-27B",
+  "max_tokens": 32768,
+  "vllm_args": [
+    "--enable-prefix-caching",
+    "--speculative-config={\"method\": \"mtp\", \"num_speculative_tokens\": 3}"
+  ],
+  "chat_template_kwargs": {
+    "enable_thinking": true,
+    "reasoning_effort": "xhigh"
+  },
+  "reasoning_parser": "qwen3",
+  "tool_parser": "qwen3_coder",
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "notes": "BF16, not quantized. Thinking at the highest effort; sampling from Qwen's thinking-mode recommendation. MTP speculative decoding (the model's own draft head, Qwen's vLLM recipe) speeds up answering without changing the answer distribution, so it does not open a new version; if vLLM cannot start with it, the run restarts without it."
+}

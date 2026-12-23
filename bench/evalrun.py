@@ -17,6 +17,13 @@ def done(path, q):
     return saved.get("prompt_sha256") == q["prompt_sha256"] and saved["status"] not in RETRY
 
 
+def remaining(folder, qs, cfg):
+    """Answers still to collect, quality and the speed sample; 0 means the model need not be started at all."""
+    jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
+    left = sum(not done(folder / "attempts" / packs.attempt_name(u, r), qs[u]) for u, r in jobs)
+    return left + sum(not done(folder / "speed" / packs.attempt_name(u, 0), qs[u]) for u in packs.sample_of(cfg, qs) or ())
+
+
 def record(path, q, repeat, model, meta, result):
     data.save(path, {"uid": q["uid"], "repeat": repeat, "benchmark": q["benchmark"],
                      "category": q.get("category"), "prompt_sha256": q["prompt_sha256"],
@@ -26,8 +33,9 @@ def record(path, q, repeat, model, meta, result):
 def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
     sub = folder / ("attempts" if phase == "quality" else "speed")
     pending = [(u, r) for u, r in jobs if not done(sub / packs.attempt_name(u, r), qs[u])]
-    bar = Progress(folder / "progress.jsonl", f"{folder.name} {phase}", len(jobs), len(pending))
-    bar.record("start", f"{len(pending)} to run, concurrency {concurrency}")
+    title = f"{model['id']}：" + ("作答" if phase == "quality" else "速度量測（單併發）")
+    bar = Progress(folder / "progress.jsonl", f"{folder.name} {phase}", len(jobs), len(pending), title)
+    bar.record("start", f"還有 {len(pending)} 題要問（之前已存 {len(jobs) - len(pending)} 題），同時問 {concurrency} 題")
     lock, failures, stopped = Lock(), [0], False
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         queue = iter(pending)
@@ -59,7 +67,7 @@ def ask_all(folder, model, qs, jobs, cfg, concurrency, meta, phase):
             for _ in batch if not stopped else ():
                 submit()
     if stopped:
-        bar.record("blocked", "endpoint keeps failing; fix it and run again to retry only those")
+        bar.record("blocked", "模型伺服器連續出錯，已停止；修好後重跑這格只會重問失敗的題目")
     return not stopped
 
 

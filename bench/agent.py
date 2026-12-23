@@ -53,7 +53,9 @@ def blocked():
         if not BLOCKED:  # without root the agent would share the caller's uid and could touch its other files
             reach = ", ".join(sandbox.probe()) if os.geteuid() == 0 else ""
             BLOCKED.append(f"sandbox can still reach {reach}" if reach else
-                           "" if os.geteuid() == 0 else "agent tasks need root (Colab runs as root)")
+                           "agent tasks need root (Colab runs as root)" if os.geteuid() != 0 else
+                           "" if not sandbox.sandboxuid.active() else
+                           "this runtime forbids network namespaces, so an agent could not be limited to the model")
     return BLOCKED[0]
 
 

@@ -4,22 +4,43 @@
 
 ## 快速上手：在 Colab 從零跑完一輪
 
-1. **打開 notebook**：PR 合併進 main 之後，按下方「Open In Colab」徽章。合併前改開分支版 <https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/feat/ifbench-opencode/notebooks/eval.ipynb>，並把第 1 格的 `BRANCH` 改成 `'feat/ifbench-opencode'`（合併後改回 `'main'`）。
+1. **打開 notebook**：PR 合併進 main 之後，按下方「Open In Colab」徽章。合併前改開分支版 <https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/feat/ollama-progress/notebooks/eval.ipynb>。第 1 格已經設好這個分支和五個模型（gemma4-26b-a4b、qwen3.8-27b、muse-glimmer-1.5、用 Ollama 跑的 qwen4-35b-a3b、inkling-2-mini），五份模型 JSON 在 `configs/models/`；Colab 不能隔離網路，所以預設不跑 agent 題包，第一次會複製到你的 Drive，所以搶到 GPU 後可以直接從上跑到下。
 2. **選 GPU**：「執行階段 > 變更執行階段類型」選 GPU。Qwen3-8B 這類 8B 模型（bf16 約 16 GB 權重）用 L4 或 A100；T4 只有 16 GB，只放得下約 4B 以下或量化過的模型。放不下時第 6 格會在開跑前說明並跳過，不會跑到一半才失敗。
 3. **HF_TOKEN（要跑 GPQA、HLE 才需要）**：先到 Hugging Face 的 GPQA 與 HLE 資料集頁面同意條款，再到 Colab 左側「密鑰」新增 `HF_TOKEN`，並打開「筆記本存取權」。沒有 token 時這兩個題包會略過，其他照跑。
 4. **題庫不用自己放**：第 5 格會把公開 benchmark 下載、整理成題包，存到 `MyDrive/LLMBench/suites/<題包>/<版本>/`；已經在 Drive 上的不會重抓。原創 agent 題包 `agentic-core` 在 repo 裡。
-5. **模型 JSON**：每個要測的模型一份，放在 `MyDrive/LLMBench/models/`。第一次執行第 3 格會從 `configs/models/example-vllm.json` 複製一份給你改，最少要有：
+5. **模型 JSON**：每個要測的模型一份，放在 `MyDrive/LLMBench/models/`。第一次執行第 3 格會從 `configs/models/` 的同名檔複製（沒有同名檔時會從 `example-vllm.json`，檔名含 ollama 時從 `example-ollama.json` 建一份，然後停下來請你先把裡面的模型改掉，不會拿範例的模型去跑；Drive 上的檔案若還是沒改過的範例、而 repo 有同名設定，會自動換成 repo 的）。自己寫一份時最少要有：
 
    ```json
    {"hf_repo": "Qwen/Qwen3-8B", "max_tokens": 16384, "reasoning_parser": "qwen3", "tool_parser": "hermes"}
    ```
 
    `tool_parser` 是 agent 題（OpenCode）需要的；採樣參數寫在 `sampling`，不寫就用模型自己的 generation_config。已經在別處開好的服務用 `example-endpoint.json` 的格式（`"engine": "endpoint"`、`base_url`）。
-6. **改第 1 格**：`MODELS = {'名稱': '檔名.json', ...}` 依序測（A 跑完才換 B）；`PACKS` 刪掉不想跑的題包；其他（`CONCURRENCY`、`SPEED_SAMPLE`、`AIME_REPEATS`、`BASELINE`）先用預設值即可。
+6. **要換模型或題包才改第 1 格**：`MODELS = {'名稱': '檔名.json', ...}` 依序測（A 跑完才換 B）；`PACKS` 刪掉不想跑的題包；其他（`CONCURRENCY`、`SPEED_SAMPLE`、`AIME_REPEATS`、`BASELINE`）先用預設值即可。
 7. **先試跑**：`SMOKE_TEST = True`，從上到下全部執行，只跑 repo 內建的 12 題，確認 GPU、vLLM 和報表都正常（第一次要下載模型權重，會花一點時間）。
 8. **正式跑**：改回 `SMOKE_TEST = False`，再從上到下執行。第 6 格印出每個模型會接續、開始或開新版本，以及 GPU 放不放得下；第 7 格開始評測，進度直接顯示在輸出裡。
 9. **斷線或中斷後續跑**：重新連上後從第 1 格依序執行到第 7 格即可，已經寫進 Drive 的題目會跳過。改了會影響答案的設定（採樣、max_tokens、量化、vLLM 版本、context）會自動開新版本資料夾，不會跟舊結果混在一起。
 10. **看結果**：第 8 格在 notebook 裡顯示 dashboard，檔案存在 `MyDrive/LLMBench/reports/latest/dashboard.html`（同資料夾有 `summary.json` 與 `attempts.csv`）。只想重出報表時，執行第 1、2、3、5、6、8 格就好（第 6 格只做檢查），不會再呼叫模型；原始作答在 `MyDrive/LLMBench/store/`。
+
+### 用 Ollama 跑 GGUF 模型
+
+模型 JSON 寫 `"engine": "ollama"`，Ollama 會在這個執行階段裡安裝、下載模型、載入，評測完就關掉。範例是 `configs/models/example-ollama.json`（Qwen4 35B-A3B 的 Q4_K_M），MODELS 的檔名含 `ollama` 時第 3 格會從它複製。
+
+- `engine_version`：要安裝的 Ollama 版本（必填，固定版本才能重現）；`ollama_model`：模型 tag，量化等級就在 tag 裡。
+- `think`：Ollama 的 think 值（`false`、`low`、`high`、`xhigh`…）；`context` 是 num_ctx、`max_tokens` 是 num_predict（要比 context 小，留位置給題目）；採樣參數照常寫在 `sampling`。
+- `ollama_options`：其他請求參數，例如 `{"draft_num_predict": 2}`；`ollama_env`：`OLLAMA_*` 伺服器設定，例如 `{"OLLAMA_KV_CACHE_TYPE": "q8_0"}`。`concurrency` 就是 `OLLAMA_NUM_PARALLEL`。
+- 只影響速度的設定（`draft_num_predict`、平行數、`OLLAMA_KEEP_ALIVE` 等）不會開新版本；KV cache 精度、think、tag、context 會。會影響答案的 `OLLAMA_*` 只認模型 JSON 裡寫的，Colab 環境變數裡的同名設定不會帶進伺服器。
+- 請求經過一個本機轉接層送到 Ollama 原生的 `/api/chat`，因為 Ollama 自己的 OpenAI 相容端點會丟掉 think 等級、top_k 和 Ollama 參數；單輪題和 OpenCode 的 agent 題（含工具呼叫）都走這條。
+- 載入後會檢查模型有多少在 GPU 上；不到 100% 時進度面板會用警告顏色標出來，因為放在 CPU 的部分會明顯變慢。
+
+### 進度面板
+
+第 4、5、7、8 格都有即時面板：每個階段一列，顯示進度條、數量、已用時間、預估剩餘時間和目前狀態。第 7 格依序顯示：整體（第幾個模型）、下載權重（GB）、啟動引擎（vLLM 會顯示它最新的一行記錄，例如正在編譯 CUDA graph）、作答（本次完成、截斷、錯誤各幾題）、速度量測、評分、報表。剩餘時間只用這次看到的進度估算，接續上次的題目不會讓它看起來比較快。第 1 格的 `FREE_DISK = True` 會在一個 vLLM 模型評測完後刪掉它的權重，避免多個大模型塞滿磁碟。
+
+### Colab 不允許隔離環境時
+
+Colab 連 root 都不能用 `unshare`，所以原本的隔離（網路、掛載、PID namespace）在那裡建不起來。這時程式題評分、agent 題的最後檢查和建 Polyglot 題包會自動改用另一種隔離：每個工作資料夾配一個臨時的低權限 uid，拿掉所有 capability，用 seccomp 拒絕建立網路連線，私人資料夾（Drive、`/root`、repo）靠權限關閉，`/tmp` 和 `/dev/shm` 不讓它寫入（改用各自的暫存資料夾），結束後殺掉那個 uid 的所有程序。用之前一樣先跑自我檢查，沒通過就不評分。
+
+agent 題的作答過程（OpenCode）需要透過本機網路連到模型，這種隔離沒辦法只開放那一條連線，所以在這種環境會記為 skipped，不會在沒有網路限制的情況下執行。
 
 ## v0.3：從空白 Colab 開始
 
@@ -67,8 +88,8 @@ CU 快照包含的是帳戶餘額、匯總速率與 VM 數，不是單次扣帳�
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Zhen-Yu-Liao/opencode-model-bench/blob/main/notebooks/eval.ipynb)
 
 1. 執行階段選 GPU；GPQA 與 HLE 需要在 Colab「密鑰」存 `HF_TOKEN`（帳號要先同意兩個資料集的條款）。
-2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/example-vllm.json` 複製。
-3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
+2. 打開 `notebooks/eval.ipynb`，只改第 1 格：`MODELS = {'名稱': '檔名.json'}`、要跑的 `PACKS`、`CONCURRENCY`。模型 JSON 放在 `MyDrive/LLMBench/models/`，第一次會從 `configs/models/` 的同名檔複製；沒有同名檔時從 `example-vllm.json` 建一份並停下來，請你先改成要測的模型。
+3. 從上到下執行。第 6 格會先估算每個模型在這張 GPU 上的權重與 KV cache：放得下就自動決定併發上限（約為 KV cache 能放的完整長度請求數的兩倍，因為多數回答遠短於上限；真的都很長時 vLLM 會排隊），放不下、或 GPU 已被別的程式占用就在開跑前說明原因並跳過。這個估算把每一層都當完整注意力層算，對有滑動視窗或線性注意力層的模型（例如 Gemma 4）會偏保守，所以 vLLM 啟動後改用它自己報的「能放幾個完整長度請求」再乘 2 當同時答題數，上限是 `CONCURRENCY`。第 7 格依序跑完 A 再跑 B；斷線後重跑會接續。第 8 格顯示並保存 `dashboard.html`。
 4. 想先確認環境，把 `SMOKE_TEST = True`，只跑內建的 12 題。
 
 模型 JSON 常用欄位：`hf_repo`、`revision`、`quantization`、`dtype`、`max_tokens`、`context`（不寫時取 max_tokens 加最長題目，進位到 4096）、`sampling`（不寫的值讀模型的 generation_config）、`chat_template_kwargs`、`reasoning_parser`、`vllm_args`（例如 `["--kv-cache-dtype", "fp8"]`）、`concurrency`。已經在別處啟動的服務用 `"engine": "endpoint"` 和 `base_url`。
@@ -84,6 +105,8 @@ python -m bench.eval run  --config configs/eval.example.json --store /content/dr
 
 - 評分用 `concurrency` 併發跑；另外抽 `speed_sample` 題用單併發量 TTFT、每題秒數與 tok/s。
 - 結果在 `<store>/results/<模型>_<GPU>_v<N>/`。會改變答案的設定（權重、revision、量化、dtype、採樣參數、生成上限、thinking、chat template、reasoning／tool parser、引擎版本、context 上限）變了就開新版本；GPU 不同就換資料夾；併發數、顯存比例、port、timeout、新增題目都接著做。改回舊設定會回到舊版本。
+- `--speculative-config`（例如 qwen3.8 用的 MTP）是 vLLM 的拒絕取樣加速，答案分布不變，所以不開新版本；只寫 `method`、`num_speculative_tokens`、`model` 這類鍵才算，其他鍵（例如換接受方式）會開新版本。vLLM 帶著它啟動失敗時會自動拿掉再啟動一次，每題的紀錄有 `speculative` 欄位標出有沒有用到。
+- Drive 上的模型 JSON 若和 repo 某個舊版設定相同（不管 notes、欄位順序和排版，也就是複製後沒改過），第 3 格會換成 repo 最新版；改過的保留不動。
 - 沒寫在模型 JSON 的採樣參數，會讀該模型在 Hugging Face 的 `generation_config.json`，報表記錄每個值的來源；讀不到（斷網）而 JSON 也沒寫採樣參數時直接停下，不會默默換成伺服器預設。
 - vLLM 模型沒寫 `revision`（或寫的是分支名）時，啟動前會查出該分支當下的 commit 並固定使用，所以 Hub 上的權重更新會開新版本；查不到就停下，請在 JSON 寫 commit hash。
 - 同一個 store 一次只能有一個 `run` 或 `report`（`results/.writer.lock`），第二個會直接停下並說明。

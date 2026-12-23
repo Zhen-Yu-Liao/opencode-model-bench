@@ -1,9 +1,10 @@
 """Direct-API benchmark: python -m bench.eval plan|run|report --config configs/eval.json."""
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
-from . import data, evalrun, fit, launch, modelcfg, packs, scoring, storage, storelock
+from . import data, evalrun, fit, launch, modelcfg, packs, scoring, status, storage, storelock, weights
 
 
 def config(path, overrides, only):
@@ -60,6 +61,54 @@ def plan(cfg, store, write=False):
     return qs, rows
 
 
+def same_weights(folder, digest):
+    """An Ollama tag can move to other weights; answers from two sets of weights never share a version folder."""
+    path = folder / "ollama_weights.json"  # model.json is rewritten from the settings on every run
+    saved = data.load(path)["digest"] if path.exists() else digest
+    if saved != digest:
+        raise ValueError(f"the Ollama tag now points to other weights ({saved[:19]} -> {digest[:19]}), "
+                         f"so {folder.name} cannot continue; give the model another name in MODELS to start a new folder")
+    data.save(path, {"digest": digest})
+    return digest
+
+
+def run_one(cfg, a, m, folder, n, qs, later):
+    """Start one model's server, ask everything, stop it; False if it did not finish (the next model still runs)."""
+    if not evalrun.remaining(folder, qs, cfg):  # a resumed run must not start (or download) a finished model
+        status.emit(f"{m['id']}:engine", f"{m['id']}：已完成", note="全部題目都答過了，不用再啟動", state="done", force=True)
+        print(f"{m['id']}: 全部題目都答過了，略過啟動", flush=True)
+        return True
+    concurrency = cap = int(m.get("concurrency", cfg.get("concurrency", 1)))
+    if m["fit"] is not None:
+        if not m["fit"]["fits"]:
+            status.emit(f"{m['id']}:engine", f"{m['id']}：略過", note=m["fit"]["reason"], state="failed")
+            print(f"Skipped {m['id']}: {m['fit']['reason']}", flush=True)
+            return False
+        concurrency = m["fit"]["concurrency"]
+    meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
+            "served_name": m["served_name"]}
+    try:
+        seqs = cap if m["engine"] == "vllm" else concurrency  # the server may batch up to the cap; vLLM then
+        with launch.endpoint(m, seqs, folder / "engine.log", a.port) as live:  # says how many really fit
+            if live.get("kv_concurrency"):
+                concurrency = launch.batch(live, cap, concurrency)
+                print(f"{m['id']}: vLLM 實際可放 {live['kv_concurrency']:.1f} 個完整長度的請求，同時答 {concurrency} 題",
+                      flush=True)
+            if live.get("speculative"):  # lossless speed-up; kept in each answer for the record
+                meta["speculative"] = True
+            if live.get("ollama_digest"):
+                meta["ollama_digest"] = same_weights(folder, live["ollama_digest"])
+            done = evalrun.run_model(folder, live, qs, cfg, meta, concurrency)
+    except (RuntimeError, TimeoutError, OSError, ValueError, subprocess.SubprocessError) as exc:  # this model only
+        print(f"{m['id']} stopped: {exc}", flush=True)
+        return False
+    if done and cfg.get("free_disk") and m["engine"] == "vllm" and all(o.get("hf_repo") != m["hf_repo"] for o in later):
+        if weights.free(m["hf_repo"]):
+            status.emit(f"{m['id']}:download", f"{m['id']}：下載權重", note="已評測完，刪掉權重騰出磁碟空間 · "
+                        + status.disk_note(), state="done", force=True)
+    return done
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("cmd", choices=["plan", "run", "report"])
@@ -83,18 +132,11 @@ def main(argv=None):
         qs, rows = plan(cfg, store, write=True)
         ok = True
         for i, (m, folder, n, _, _, _, _) in enumerate(rows, 1):
+            status.emit("models", "整體進度（模型依序評測）", i - 1, len(rows), "個", f"現在：{m['id']} v{n}", force=True)
             print(f"Model {i}/{len(rows)}: {m['id']} v{n}", flush=True)
-            concurrency = int(m.get("concurrency", cfg.get("concurrency", 1)))
-            if m["fit"] is not None:
-                if not m["fit"]["fits"]:
-                    print(f"Skipped {m['id']}: {m['fit']['reason']}", flush=True)
-                    ok = False
-                    continue
-                concurrency = m["fit"]["concurrency"]
-            meta = {"model_version": n, "gpu": modelcfg.gpu_label(m), "engine_version": m.get("engine_version"),
-                    "served_name": m["served_name"]}
-            with launch.endpoint(m, concurrency, folder / "engine.log", a.port) as live:
-                ok = evalrun.run_model(folder, live, qs, cfg, meta, concurrency) and ok
+            ok = run_one(cfg, a, m, folder, n, qs, [r[0] for r in rows[i:]]) and ok
+        status.emit("models", "整體進度（模型依序評測）", len(rows), len(rows), "個",
+                    "全部跑完" if ok else "有模型沒有跑完，見上方訊息", "done" if ok else "warning")
         scoring.report(store, qs, Path(a.out), packs.sample_of(cfg, qs), cfg.get("baseline"))
     return 0 if ok else 2
 

@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import data, evaldash, grade, ifbench_rules, lcb, sandbox
+from . import data, evaldash, grade, ifbench_rules, lcb, sandbox, status
 
 WRONG = {"truncated", "timeout", "request_error"}  # the model's fault: scored as incorrect
 COLUMNS = ["model", "model_version", "gpu", "folder", "uid", "benchmark", "category", "repeat", "status",
@@ -63,18 +63,18 @@ def judge(q, a, code=None):
 
 def collect(store, qs, sample=None):
     rows, code = [], CodeGrader(store)
-    for folder in sorted(Path(store, "results").glob("*_v*")):
-        if not (folder / "model.json").exists():
+    files = [(folder, phase, f) for folder in sorted(Path(store, "results").glob("*_v*"))
+             if (folder / "model.json").exists() for phase in ("attempts", "speed")
+             for f in sorted((folder / phase).glob("*.json"))]
+    for i, (folder, phase, f) in enumerate(files, 1):
+        a = data.load(f)
+        q = qs.get(a["uid"])
+        status.emit("grade", "評分（程式題會實際執行測試）", i, len(files), "份答案", folder.name)
+        if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
             continue
-        for phase in ("attempts", "speed"):
-            for f in sorted((folder / phase).glob("*.json")):
-                a = data.load(f)
-                q = qs.get(a["uid"])
-                if not q or q["prompt_sha256"] != a["prompt_sha256"] or a.get("repeat", 0) >= q["repeats"]:
-                    continue
-                if phase == "speed" and sample is not None and a["uid"] not in sample:
-                    continue  # timed before questions were added: no longer in the shared sample
-                rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
+        if phase == "speed" and sample is not None and a["uid"] not in sample:
+            continue  # timed before questions were added: no longer in the shared sample
+        rows.append({**a, "folder": folder.name, "phase": phase, "correct": judge(q, a, code)})
     return rows
 
 
@@ -114,7 +114,9 @@ def summarize(rows):
 
 def report(store, qs, out, sample=None, baseline=None):
     """Write summary.json, attempts.csv and dashboard.html together: all are built first, then swapped in."""
+    status.emit("report", "評分並產生報表", note="評分中", force=True)
     rows = collect(store, qs, sample)
+    status.emit("grade", "評分（程式題會實際執行測試）", len(rows), len(rows), "份答案", "評分完成", "done")
     result = summarize(rows)
     table = io.StringIO(newline="")
     writer = csv.DictWriter(table, COLUMNS, extrasaction="ignore")
@@ -128,4 +130,5 @@ def report(store, qs, out, sample=None, baseline=None):
     for name in files:
         os.replace(out / f".{name}.new", out / name)
     print(f"{out / 'summary.json'} ({len(rows)} answers), {out / 'dashboard.html'}")
+    status.emit("report", "評分並產生報表", note=str(out / "dashboard.html"), state="done")
     return 0

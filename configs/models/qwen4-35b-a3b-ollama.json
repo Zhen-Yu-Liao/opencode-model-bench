@@ -1,0 +1,25 @@
+{
+  "engine": "ollama",
+  "engine_version": "0.40.21",
+  "ollama_model": "qwen4:35b-a3b-q4_K_M",
+  "context": 262144,
+  "max_tokens": 32768,
+  "think": "xhigh",
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "concurrency": 4,
+  "ollama_options": {
+    "draft_num_predict": 2
+  },
+  "ollama_env": {
+    "OLLAMA_FLASH_ATTENTION": "1",
+    "OLLAMA_KV_CACHE_TYPE": "q8_0"
+  },
+  "notes": "Qwen4 35B-A3B Q4_K_M with Ollama, as run on a 24 GB card but with a 256K context. Runs the GGUF tag with Ollama inside the runtime. context is num_ctx and max_tokens is num_predict; keep max_tokens below context so the question still fits. think is Ollama's think value. concurrency sets OLLAMA_NUM_PARALLEL. draft_num_predict (speculative decoding) and the parallel count change speed only, so they do not open a new version; the KV cache type does."
+}

@@ -95,8 +95,9 @@ def reference_passes(made, example):
 
 def polyglot(out, archive=None, take=None, seed=42, verify=True):
     repo, commit = POLYGLOT
-    if verify and sandbox.probe():
-        raise RuntimeError("building this pack checks every exercise in the sandbox: run it as root (Colab)")
+    if verify and (reach := sandbox.probe()):  # each exercise's reference solution runs in the sandbox
+        raise RuntimeError("building this pack checks every exercise in the sandbox, which is not usable here: "
+                           + ", ".join(reach))
     if archive is None:
         with urlopen(f"https://codeload.github.com/{repo}/tar.gz/{commit}", timeout=120) as response:
             archive = response.read()

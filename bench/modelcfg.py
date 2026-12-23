@@ -7,19 +7,14 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from . import data, direct, hardware
+from . import data, direct, hardware, ollamacfg, vllmflags
 
 SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
-# Engine flags that change speed or memory, never the tokens a request produces.
-SPEED_FLAGS = {"--max-num-seqs", "--gpu-memory-utilization", "--port", "--host", "--max-num-batched-tokens",
-               "--enable-prefix-caching", "--no-enable-prefix-caching", "--swap-space", "--enforce-eager",
-               "--tensor-parallel-size", "--disable-log-requests", "--disable-log-stats", "--block-size"}
-BOOLEAN_SPEED_FLAGS = {"--enable-prefix-caching", "--no-enable-prefix-caching", "--enforce-eager",
-                       "--disable-log-requests", "--disable-log-stats"}
 ANSWER_KEYS = ("engine", "hf_repo", "revision", "quantization", "dtype", "context", "sampling", "max_tokens",
-               "chat_template_kwargs", "system_prompt", "reasoning_parser", "tool_parser", "engine_version")
+               "chat_template_kwargs", "system_prompt", "reasoning_parser", "tool_parser", "engine_version",
+               "ollama_model", "think")
 ALLOWED = set(ANSWER_KEYS) | {"served_name", "base_url", "base_url_env", "api_key_env", "vllm_args",
-                              "concurrency", "gpu_label", "notes", "id"}
+                              "concurrency", "gpu_label", "notes", "id", "ollama_options", "ollama_env"}
 
 
 def hub(path):
@@ -63,13 +58,15 @@ def load(model_id, path, fetch=generation_defaults, pin=pin_revision):
         raise ValueError(f"{path}: unknown fields {sorted(unknown)}")
     m["id"] = data.ident(model_id)
     m.setdefault("engine", "vllm")
-    if m["engine"] not in {"vllm", "endpoint"}:
-        raise ValueError(f"{model_id}: engine is vllm or endpoint")
+    if m["engine"] not in {"vllm", "endpoint", "ollama"}:
+        raise ValueError(f"{model_id}: engine is vllm, ollama or endpoint")
+    if m["engine"] == "ollama":
+        ollamacfg.validate(model_id, m)
     if m["engine"] == "vllm" and not m.get("hf_repo"):
         raise ValueError(f"{model_id}: a vllm model needs hf_repo")
     if m["engine"] == "endpoint" and not (m.get("base_url") or m.get("base_url_env")):
         raise ValueError(f"{model_id}: an endpoint model needs base_url or base_url_env")
-    m.setdefault("served_name", (m.get("hf_repo") or model_id).rsplit("/", 1)[-1])
+    m.setdefault("served_name", m.get("ollama_model") or (m.get("hf_repo") or model_id).rsplit("/", 1)[-1])
     own = m.get("sampling", {})
     if m["engine"] == "vllm" and not os.path.isdir(m["hf_repo"]):  # a local folder has no branch to move
         m["revision"] = pin(m["hf_repo"], m.get("revision"))
@@ -90,17 +87,10 @@ def load(model_id, path, fetch=generation_defaults, pin=pin_revision):
 
 def answer_settings(m):
     settings = {k: m[k] for k in ANSWER_KEYS if m.get(k) not in (None, {}, [])}
-    args, skip = [], False
-    for arg in m.get("vllm_args", []):
-        name = arg.split("=", 1)[0]
-        if skip:
-            skip = False
-        elif name in SPEED_FLAGS:
-            skip = "=" not in arg and name not in BOOLEAN_SPEED_FLAGS
-        else:
-            args.append(arg)
+    args = vllmflags.answer_args(m.get("vllm_args", []))  # speed and memory flags never open a new version
     if args:
         settings["vllm_args"] = args
+    settings.update(ollamacfg.answer(m))
     if m["engine"] == "endpoint":
         settings["served_name"] = m["served_name"]
         try:  # the resolved URL: a different server is a different model
@@ -113,7 +103,7 @@ def answer_settings(m):
 def gpu_label(m):
     if m.get("gpu_label"):
         return data.ident(m["gpu_label"])
-    gpus = hardware.inventory() if m["engine"] == "vllm" else []
+    gpus = hardware.inventory() if m["engine"] != "endpoint" else []
     names = [re.sub(r"^(nvidia|tesla)[ -]+", "", g["name"].lower()) for g in gpus]
     parts = [f"{n}x{k}" if n > 1 else k for k, n in sorted(Counter(names).items())]
     label = re.sub(r"[^a-z0-9.]+", "-", "+".join(parts)).strip("-")

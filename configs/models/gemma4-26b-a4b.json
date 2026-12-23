@@ -1,0 +1,18 @@
+{
+  "hf_repo": "google/gemma-4-26B-A4B-it",
+  "max_tokens": 32768,
+  "vllm_args": [
+    "--enable-prefix-caching"
+  ],
+  "chat_template_kwargs": {
+    "enable_thinking": true
+  },
+  "reasoning_parser": "gemma4",
+  "tool_parser": "gemma4",
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 64
+  },
+  "notes": "BF16, not quantized. Thinking on (Gemma 4 has no effort levels). Sampling from Google's recommended settings."
+}
