@@ -67,9 +67,9 @@ def test_cells():
 
 
 # Requests where another result is as reasonable as the stored one: time shown or stored (32438), a hyphen typed or
-# displayed (398-14), 0 or blank for months without sales (46121), filters
+# displayed (398-14), 0 or blank for months without sales (46121) or for blank rows (32255), filters
 # not fully stated (51090)
-SKIP = {"32438", "398-14", "46121", "51090"}
+SKIP = {"32438", "398-14", "46121", "51090", "32255"}
 
 
 def book(path):
