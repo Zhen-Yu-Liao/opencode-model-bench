@@ -95,6 +95,14 @@ class SpeculativeTests(unittest.TestCase):
                 with launch.endpoint(m, 16, Path(t, "engine.log")):
                     pass
         self.assertEqual(len(seen), 2)
+        lossy = {**m, "vllm_args": ["--speculative-config", '{"method": "ngram", "acceptance_method": "typical"}']}
+        seen, fake = self.serve_with(vllmflags.speculative)  # part of the version: never silently dropped
+        with tempfile.TemporaryDirectory() as t, unittest.mock.patch("bench.launch.serve", fake), \
+                unittest.mock.patch("bench.launch.weights.Watch", FakeWatch), redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                with launch.endpoint(lossy, 16, Path(t, "engine.log")):
+                    pass
+        self.assertEqual(len(seen), 1)
 
     def test_the_notebook_updates_an_unedited_older_repo_copy_and_keeps_an_edited_one(self):
         here, env = os.getcwd(), {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",

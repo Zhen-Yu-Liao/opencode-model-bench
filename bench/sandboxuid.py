@@ -15,7 +15,7 @@ import time
 from functools import lru_cache
 
 NOBODY, WORK_MB = 65534, 512
-SHARED = ("/tmp", "/dev/shm")  # /var/tmp stays open: it holds the work folders
+SHARED = ("/tmp", "/dev/shm", "/var/tmp")  # work folders there are made by root, so runs need no write
 OWNERS = {}  # work folder -> the uid its runs use
 
 # Runs first in the child: install the filter, then exec the real command. x86_64 only; any other arch is killed.

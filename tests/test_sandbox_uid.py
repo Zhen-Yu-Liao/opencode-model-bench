@@ -26,7 +26,7 @@ class UidSandboxTests(unittest.TestCase):
         look = ("import os, socket, tempfile\nprint(os.getuid(), tempfile.gettempdir().startswith('/var/tmp/bench-tmp-'))\n"
                 "for family in (socket.AF_INET, socket.AF_INET6):\n    try:\n        socket.socket(family)\n"
                 "        print('network')\n    except PermissionError:\n        pass\nsocket.socket(socket.AF_UNIX)\n"
-                "print(os.access('/root', os.R_OK), os.access('/tmp', os.W_OK))")
+                "print(os.access('/root', os.R_OK), os.access('/tmp', os.W_OK), os.access('/var/tmp', os.W_OK))")
         with sandbox.workdir() as a, sandbox.workdir() as b:
             first = sandbox.run(["-c", look], cwd=a)[1].split()
             again = sandbox.run(["-c", look], cwd=a)[1].split()
@@ -35,7 +35,8 @@ class UidSandboxTests(unittest.TestCase):
         self.assertEqual(first, again)  # the same folder keeps its uid between runs (episode, then check)
         self.assertNotEqual(first[0], other[0])
         self.assertGreaterEqual(int(first[0]), 200000)
-        self.assertEqual(first[1:], ["True", "False", "False"])  # private TMPDIR; no network, /root or /tmp
+        self.assertEqual(first[1:], ["True", "False", "False", "False"])  # private TMPDIR; no network, /root, /tmp
+        # or shared /var/tmp, where files would outlive the work folder and could fill the disk
 
     def test_nothing_outlives_the_run_and_the_probe_passes(self):
         self.assertEqual(sandbox.probe(), [])

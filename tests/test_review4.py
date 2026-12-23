@@ -29,6 +29,9 @@ class FourthReview(unittest.TestCase):
         script = ("import sys, time; sys.path.insert(0, sys.argv[1]); from bench import sandbox\n"
                   "print(sandbox.probe(('/root', sandbox.REPO)))\n"
                   "print(sandbox.run('setsid sleep 30 & sleep 30', shell=True, timeout=2)[0])")
+        mode = os.stat("/var/tmp").st_mode & 0o7777  # an earlier no-namespace run may have closed it: an ordinary
+        os.chmod("/var/tmp", 0o1777)                    # host's /var/tmp is open to its users
+        self.addCleanup(os.chmod, "/var/tmp", mode)
         with tempfile.TemporaryDirectory(dir="/var/tmp") as repo:  # a copy the ordinary user can import
             os.chmod(repo, 0o755)
             shutil.copytree(Path(__file__).resolve().parents[1] / "bench", Path(repo, "bench"))

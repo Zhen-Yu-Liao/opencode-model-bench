@@ -48,7 +48,8 @@ def endpoint(m, concurrency, log, port=8000, timeout=3600):
             yield managed
         return
     extra = vllm_args(m, concurrency)
-    tries = [extra, vllmflags.without_speculation(extra)] if vllmflags.speculative(extra) else [extra]
+    plain = vllmflags.without_speculation(extra)  # a lossless speed-up may be dropped; a lossy one is the version's
+    tries = [extra, plain] if plain != extra and vllmflags.answer_args(extra) == vllmflags.answer_args(plain) else [extra]
     for i, args in enumerate(tries):
         with TemporaryDirectory() as tmp:
             spec = Path(tmp) / "deployment.json"
