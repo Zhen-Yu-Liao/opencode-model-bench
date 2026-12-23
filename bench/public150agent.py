@@ -2,6 +2,7 @@
 import base64
 import json
 import random
+import re
 
 from . import agentpack, sheetpack
 
@@ -14,6 +15,24 @@ def quota(rows, level, want, seed=42):
         pool = sorted((r for r in rows if level(r) == name), key=lambda r: str(r.get("id") or r.get("question_id") or r.get("_id")))
         out += [(name, r) for r in rng.sample(pool, n)]
     return out
+
+
+def settled(picked, rows, level, skip, key, seed=43):
+    """Swap out questions whose official answer is not the only reasonable one, for others of the same level."""
+    rng, used = random.Random(seed), {key(r) for _, r in picked} | set(skip)
+    out = []
+    for name, r in picked:
+        if key(r) in skip:
+            r = rng.choice(sorted((x for x in rows if level(x) == name and key(x) not in used), key=key))
+            used.add(key(r))
+        out.append((name, r))
+    return out
+
+
+# 220 grades a free-text description; 116's answer is an empty list whose spelling is not specified
+DAB_SKIP = {220, 116}
+# Replacements avoid statistics whose variant the question leaves open (n or n-1, equal variances or not)
+DAB_OPEN = re.compile(r"deviation|variance|t-test|skew|kurtosis|outlier|preprocess|normal|cluster|model|split", re.I)
 
 
 def task(qid, level, prompt, files, check, out, assets):
@@ -43,7 +62,9 @@ def dabench(src):
     rows = [json.loads(x) for x in open(base / "da-dev-questions.jsonl")]
     rows = [r for r in rows if (base / "da-dev-tables" / r["file_name"]).stat().st_size < 3_000_000]
     out, assets = [], {}
-    for level, r in quota(rows, lambda r: r["level"], {"easy": 2, "medium": 3, "hard": 5}):
+    picked = quota(rows, lambda r: r["level"], {"easy": 2, "medium": 3, "hard": 5})
+    clear = [r for r in rows if not DAB_OPEN.search(r["question"] + r["constraints"] + r["format"])]
+    for level, r in settled(picked, clear, lambda r: r["level"], DAB_SKIP, lambda r: r["id"]):
         raw = (base / "da-dev-tables" / r["file_name"]).read_bytes()
         prompt = (f"Answer this data analysis question about `{r['file_name']}`.\n\nQuestion: {r['question']}\n\n"
                   f"Constraints: {r['constraints']}\n\nWrite the final answer to `answer.txt`, in exactly this format "

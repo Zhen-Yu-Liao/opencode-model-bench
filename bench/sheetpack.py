@@ -66,6 +66,12 @@ def test_cells():
 '''.replace("{{", "{").replace("}}", "}")
 
 
+# Requests where another result is as reasonable as the stored one: time shown or stored (32438), a hyphen typed or
+# displayed (398-14), 0 or blank for months without sales (46121), filters
+# not fully stated (51090)
+SKIP = {"32438", "398-14", "46121", "51090"}
+
+
 def book(path):
     import openpyxl
     return openpyxl.load_workbook(io.BytesIO(Path(path).read_bytes()), data_only=True)
@@ -82,7 +88,7 @@ def tasks(root, take, seed=42, pool=60):
         folder = Path(root) / r["spreadsheet_path"]
         start = next(iter([*folder.glob("*_init.xlsx"), *folder.glob("initial.xlsx")]), None)
         gold = next(iter([*folder.glob("*_golden.xlsx"), *folder.glob("golden.xlsx")]), None)
-        if not counts.get(kind) or not start or not gold or start.stat().st_size > 1_000_000:
+        if str(r["id"]) in SKIP or not counts.get(kind) or not start or not gold or start.stat().st_size > 1_000_000:
             continue
         try:
             want = space["cells"](book(gold), r["answer_position"], r.get("answer_sheet"))
