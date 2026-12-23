@@ -7,15 +7,9 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from . import data, direct, hardware, ollamacfg
+from . import data, direct, hardware, ollamacfg, vllmflags
 
 SAMPLING = ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty")
-# Engine flags that change speed or memory, never the tokens a request produces.
-SPEED_FLAGS = {"--max-num-seqs", "--gpu-memory-utilization", "--port", "--host", "--max-num-batched-tokens",
-               "--enable-prefix-caching", "--no-enable-prefix-caching", "--swap-space", "--enforce-eager",
-               "--tensor-parallel-size", "--disable-log-requests", "--disable-log-stats", "--block-size"}
-BOOLEAN_SPEED_FLAGS = {"--enable-prefix-caching", "--no-enable-prefix-caching", "--enforce-eager",
-                       "--disable-log-requests", "--disable-log-stats"}
 ANSWER_KEYS = ("engine", "hf_repo", "revision", "quantization", "dtype", "context", "sampling", "max_tokens",
                "chat_template_kwargs", "system_prompt", "reasoning_parser", "tool_parser", "engine_version",
                "ollama_model", "think")
@@ -93,15 +87,7 @@ def load(model_id, path, fetch=generation_defaults, pin=pin_revision):
 
 def answer_settings(m):
     settings = {k: m[k] for k in ANSWER_KEYS if m.get(k) not in (None, {}, [])}
-    args, skip = [], False
-    for arg in m.get("vllm_args", []):
-        name = arg.split("=", 1)[0]
-        if skip:
-            skip = False
-        elif name in SPEED_FLAGS:
-            skip = "=" not in arg and name not in BOOLEAN_SPEED_FLAGS
-        else:
-            args.append(arg)
+    args = vllmflags.answer_args(m.get("vllm_args", []))  # speed and memory flags never open a new version
     if args:
         settings["vllm_args"] = args
     settings.update(ollamacfg.answer(m))

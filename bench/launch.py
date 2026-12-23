@@ -6,7 +6,7 @@ from importlib import metadata
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import data, ollama, weights
+from . import data, ollama, vllmflags, weights
 from .serve import serve
 
 REPORTED = re.compile(r"Maximum concurrency for [\d,]+ tokens per request: ([\d.]+)x")
@@ -47,22 +47,30 @@ def endpoint(m, concurrency, log, port=8000, timeout=3600):
         with ollama.serve(m, concurrency, log, timeout=timeout) as managed:
             yield managed
         return
-    with TemporaryDirectory() as tmp:
-        spec = Path(tmp) / "deployment.json"
-        data.save(spec, {"engine": "vllm", "weights": m["hf_repo"], "served_name": m["served_name"],
-                         "port": port, "extra_args": vllm_args(m, concurrency)})
-        watch, start = weights.Watch(m, log), time.monotonic()
-        try:
-            with serve(spec, log, timeout=timeout, watch=watch) as url:
-                watch.ready(time.monotonic() - start)
-                managed = {**m, "base_url": url, "kv_concurrency": reported(log)}  # serve() rewrote the log
-                managed.pop("base_url_env", None)  # direct.endpoint prefers the env var: point it at this server
-                yield managed
-        except (RuntimeError, TimeoutError, ValueError, OSError) as exc:
-            if not watch.up:  # failures after start-up belong to the run, not to the server starting
-                watch.failed(exc)
-            raise
-
+    extra = vllm_args(m, concurrency)
+    tries = [extra, vllmflags.without_speculation(extra)] if vllmflags.speculative(extra) else [extra]
+    for i, args in enumerate(tries):
+        with TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "deployment.json"
+            data.save(spec, {"engine": "vllm", "weights": m["hf_repo"], "served_name": m["served_name"],
+                             "port": port, "extra_args": args})
+            watch, start = weights.Watch(m, log), time.monotonic()
+            try:
+                with serve(spec, log, timeout=timeout, watch=watch) as url:
+                    watch.ready(time.monotonic() - start)
+                    managed = {**m, "base_url": url, "kv_concurrency": reported(log),  # serve() rewrote the log
+                               "speculative": vllmflags.speculative(args)}
+                    managed.pop("base_url_env", None)  # direct.endpoint prefers the env var: point it here
+                    yield managed
+                return
+            except (RuntimeError, TimeoutError, ValueError, OSError) as exc:
+                if watch.up or i + 1 == len(tries):  # failures after start-up belong to the run
+                    if not watch.up:
+                        watch.failed(exc)
+                    raise
+                name = m.get("id") or m["served_name"]
+                print(f"{name}: 加速設定（speculative decoding）啟動失敗：{exc}；改用不加速的設定重新啟動，答案設定不變",
+                      flush=True)
 
 def reported(log):
     """How many full-length requests vLLM itself says fit (it knows sliding-window and linear-attention layers,

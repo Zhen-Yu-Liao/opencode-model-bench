@@ -94,6 +94,8 @@ def run_one(cfg, a, m, folder, n, qs, later):
                 concurrency = launch.batch(live, cap, concurrency)
                 print(f"{m['id']}: vLLM 實際可放 {live['kv_concurrency']:.1f} 個完整長度的請求，同時答 {concurrency} 題",
                       flush=True)
+            if live.get("speculative"):  # lossless speed-up; kept in each answer for the record
+                meta["speculative"] = True
             if live.get("ollama_digest"):
                 meta["ollama_digest"] = same_weights(folder, live["ollama_digest"])
             done = evalrun.run_model(folder, live, qs, cfg, meta, concurrency)

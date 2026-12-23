@@ -3,6 +3,7 @@ import ast
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,7 +43,7 @@ class NotebookDefaultsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             Path(t, "models").mkdir()
             scope = {"MODELS": {"new-model": "new-model.json", "gemma": "gemma4-26b-a4b.json"}, "D": Path(t),
-                     "Path": Path, "shutil": shutil, "json": json}
+                     "Path": Path, "shutil": shutil, "json": json, "subprocess": subprocess}
             os.chdir(data.ROOT)
             try:
                 with self.assertRaisesRegex(RuntimeError, "new-model.json"):
@@ -66,7 +67,7 @@ class NotebookDefaultsTests(unittest.TestCase):
             shutil.copy(data.ROOT / "configs/models/example-vllm.json", Path(t, "models/inkling-2-mini.json"))
             Path(t, "models/qwen3.8-27b.json").write_text('{"hf_repo": "my/edited"}')  # the user's own edit stays
             scope = {"MODELS": {"inkling-2-mini": "inkling-2-mini.json", "qwen3.8-27b": "qwen3.8-27b.json"},
-                     "D": Path(t), "Path": Path, "shutil": shutil, "json": json}
+                     "D": Path(t), "Path": Path, "shutil": shutil, "json": json, "subprocess": subprocess}
             os.chdir(data.ROOT)
             try:
                 exec("".join(CELLS[3]["source"]), scope)
