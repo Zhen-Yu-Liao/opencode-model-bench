@@ -2,7 +2,7 @@ import json
 import math
 import re
 
-from . import answers, ifbench_rules, ifeval_rules, legacy_logic
+from . import answers, bbeh, ifbench_rules, ifeval_rules, legacy_logic
 
 
 def compare(actual, expected):
@@ -42,6 +42,8 @@ def score(spec, response):
         return re.fullmatch(spec["value"], value) is not None
     if kind == "ifeval":
         return all(ifeval(name, opts, value) for name, opts in spec["checks"])
+    if kind == "bbeh":
+        return bbeh.check(value, spec["value"])
     if kind == "zebra":
         return answers.zebra(value, spec["value"])
     if kind == "choice":

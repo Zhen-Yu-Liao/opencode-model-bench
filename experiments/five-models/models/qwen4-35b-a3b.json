@@ -1,0 +1,35 @@
+{
+ "hf_repo": "Qwen/Qwen4-35B-A3B",
+ "max_tokens": 256000,
+ "vllm_args": [
+  "--tokenizer",
+  "/opt/bench/q4-tokenizer",
+  "--tokenizer-mode",
+  "hf",
+  "--disable-flashinfer-autotune",
+  "--enable-prefix-caching",
+  "--gpu-memory-utilization",
+  "0.95",
+  "--kv-cache-dtype",
+  "nvfp4",
+  "--limit-mm-per-prompt",
+  "{\"video\": 0}",
+  "--speculative-config={\"method\": \"mtp\", \"num_speculative_tokens\": 3}"
+ ],
+ "chat_template_kwargs": {
+  "reasoning_effort": "xhigh"
+ },
+ "reasoning_parser": "qwen4",
+ "tool_parser": "qwen4",
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 0.0,
+  "repetition_penalty": 1.0
+ },
+ "context": 262144,
+ "concurrency": 8,
+ "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8"
+}

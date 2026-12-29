@@ -85,8 +85,8 @@ class SandboxTests(unittest.TestCase):
 
     def test_timeout_and_errors(self):
         with sandbox.workdir() as w:
-            Path(w, "loop.py").write_text("while True: pass")
-            Path(w, "boom.py").write_text("raise SystemExit(3)")
+            for name, code in (("loop.py", "while True: pass"), ("boom.py", "raise SystemExit(3)")):
+                Path(w, name).write_text(code)
             self.assertEqual(sandbox.run(["loop.py"], timeout=1, cwd=w)[0], "timeout")
             self.assertEqual(sandbox.run(["boom.py"], cwd=w)[0], "error")
 
@@ -114,13 +114,15 @@ class CodePackTests(unittest.TestCase):
     def test_build_grade_and_end_to_end(self):
         with tempfile.TemporaryDirectory() as t:
             folder = packbuild.build("livecodebench-v6", t, rows=ROWS)
-            meta = data.load(folder / "pack.json")
-            self.assertEqual((meta["available"], meta["skipped_rows"]), (2, 1))
+            self.assertLessEqual({"available": 2, "skipped_rows": 1}.items(), data.load(folder / "pack.json").items())
             qs = {q["id"]: q for q in data.jsonl(folder / "questions.jsonl")}
             self.assertEqual(qs["add"]["grader"]["func_name"], "add")
             spec = {**qs["add"]["grader"], "tests_path": str(folder / qs["add"]["grader"]["tests"])}
             self.assertTrue(lcb.grade(spec, ADD)["passed"])
             self.assertFalse(lcb.grade(spec, ADD.replace("a + b", "a - b"))["passed"])
+            typed = ADD.replace("a, b):", "a: int, b: List[int]) -> Optional[int]:")  # as the starter code, no import
+            self.assertTrue(lcb.grade(spec, typed)["passed"])
+            self.assertTrue(lcb.grade(spec, typed.replace("python\n", "python\nfrom __future__ import annotations\n"))["passed"])
             self.assertFalse(lcb.grade(spec, "no code here")["passed"])
             stdin = {**qs["sum"]["grader"], "tests_path": str(folder / qs["sum"]["grader"]["tests"])}
             self.assertTrue(lcb.grade(stdin, SUM)["passed"])
@@ -134,13 +136,12 @@ class CodePackTests(unittest.TestCase):
             store, out = Path(t, "store"), Path(t, "out")
             store.mkdir()
             with FakeModel(answers) as fake:
-                data.save(Path(t, "m.json"), {"engine": "endpoint", "base_url": fake.url, "served_name": "fake",
-                                              "gpu_label": "cpu"})
-                data.save(Path(t, "eval.json"), {"suite_root": t, "suites": [{"pack": "livecodebench-v6/v1"}],
-                                                 "models": {"coder": "m.json"}, "speed_sample": 0})
+                data.save(Path(t, "m.json"), {"engine": "endpoint", "base_url": fake.url, "served_name": "fake", "gpu_label": "cpu"})
+                data.save(Path(t, "eval.json"), {"suite_root": t, "suites": [{"pack": "livecodebench-v6/v1"}], "speed_sample": 0,
+                                                 "models": {"coder": "m.json"}})
                 args = ["--config", str(Path(t, "eval.json")), "--store", str(store), "--out", str(out)]
                 self.assertEqual(bench_eval.main(["run", *args]), 0)
-            summary = json.loads((out / "summary.json").read_text())["summary"][0]
+            summary = data.load(out / "summary.json")["summary"][0]
             self.assertEqual((summary["correct"], summary["scored"]), (1, 2))
             self.assertEqual(len(list((store / "cache" / "code").glob("*.json"))), 2)
 

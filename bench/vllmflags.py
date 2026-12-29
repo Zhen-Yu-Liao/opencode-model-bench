@@ -10,7 +10,8 @@ SPECULATIVE = "--speculative-config"
 # Speculative decoding with vLLM's rejection sampler keeps the model's own token distribution; only these keys
 # leave it so. Anything else (a lossy acceptance method, a threshold) may change the answers.
 LOSSLESS_SPEC = {"method", "num_speculative_tokens", "model", "revision", "draft_tensor_parallel_size",
-                 "disable_by_batch_size", "prompt_lookup_min", "prompt_lookup_max"}
+                 "disable_by_batch_size", "prompt_lookup_min", "prompt_lookup_max",
+                 "draft_sample_method"}  # how the draft picks its guesses; the target still accepts or rejects each one
 
 
 def pairs(args):

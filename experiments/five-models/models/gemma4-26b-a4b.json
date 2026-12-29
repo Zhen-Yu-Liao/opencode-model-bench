@@ -1,0 +1,20 @@
+{
+ "hf_repo": "google/gemma-4-26B-A4B-it",
+ "max_tokens": 256000,
+ "vllm_args": [
+  "--enable-prefix-caching",
+  "--speculative-config={\"method\": \"mtp\", \"model\": \"google/gemma-4-26B-A4B-it-assistant\", \"revision\": \"6e5aaaf4c42b98394530b8fda2e95cadd65c151c\", \"num_speculative_tokens\": 4}"
+ ],
+ "chat_template_kwargs": {
+  "enable_thinking": true
+ },
+ "reasoning_parser": "gemma4",
+ "tool_parser": "gemma4",
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 64
+ },
+ "context": 262144,
+ "revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"
+}

@@ -46,6 +46,10 @@ class SpeculativeTests(unittest.TestCase):
         for args in (["--enable-prefix-caching", f"--speculative-config={MTP}"], ["--speculative-config", MTP]):
             self.assertEqual(data.digest(modelcfg.answer_settings(load(repo, vllm_args=args))), data.digest(plain))
         self.assertEqual(data.digest(modelcfg.answer_settings(load(repo))), data.digest(plain))
+        for spec in ('{"method": "dspark", "num_speculative_tokens": 7, "draft_sample_method": "probabilistic"}',
+                     '{"method": "dflash", "model": "a/b", "revision": "c", "num_speculative_tokens": 15}'):
+            self.assertTrue(vllmflags.lossless(spec))
+        self.assertFalse(vllmflags.lossless('{"method": "mtp", "rejection_sample_method": "fly"}'))
         lossy = '{"method": "ngram", "acceptance_method": "typical_acceptance_sampler"}'
         for args in (["--speculative-config", lossy], ["--speculative-config", "not json"]):
             self.assertEqual(modelcfg.answer_settings(load(repo, vllm_args=args))["vllm_args"], args)

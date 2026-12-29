@@ -1,0 +1,134 @@
+"""The whole five-model experiment, step by step or in one go. Every step can be repeated: finished work is kept.
+
+python -m bench.reproduce all                         download, build, run and score on one machine
+python -m bench.reproduce fetch | images | build      only that step (see README)
+python -m bench.reproduce run --only qwen3.8-27b      one model
+python -m bench.reproduce run --part direct --hold 12 on a GPU machine without Docker: answer the direct questions,
+                                                      then keep each model served for up to 12 hours
+python -m bench.reproduce run --part agent --only NAME --endpoint http://127.0.0.1:18000/v1
+                                                      on a Docker machine: the agent tasks, through a tunnel
+python -m bench.reproduce release --only NAME         on the GPU machine: the agent tasks are done, go on
+python -m bench.reproduce score [--store OTHER] [--cap 60000]
+"""
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from . import data, ocagent, packs, public150, scorecard, sources, taskimages
+
+HOME = os.environ.get("BENCH_HOME", str(data.ROOT / "runs/five-models"))
+ENVS = Path("/opt/bench")  # made by deploy/setup.sh
+AGENT = {"spreadsheetbench", "longbench-v2", "kramabench", "terminalbench", "spreadsheetbench-2", "skillsbench"}
+SERVED = ("context", "max_tokens", "sampling", "chat_template_kwargs")
+
+
+def experiment(part="all"):
+    """(eval config, lock file), with only the packs of one part."""
+    cfg = data.load(sources.EXPERIMENT / "experiment.json")
+    if part != "all":
+        cfg["suites"] = [s for s in cfg["suites"] if (s["pack"].split("/")[0] in AGENT) == (part == "agent")]
+    return cfg, data.load(sources.EXPERIMENT / "questions.json")
+
+
+def build(home, part="all"):
+    """Build every pack and compare it with the one the published scores were made with."""
+    cfg, locked = experiment(part)
+    for name in (s["pack"].split("/")[0] for s in cfg["suites"]):
+        folder = home / "suites" / name / "v1"
+        if not (folder / "pack.json").exists():
+            public150.build(name, home / "downloads", home / "suites")
+        packs.load_pack(folder)
+        if data.load(folder / "pack.json")["questions_sha256"] != locked["packs"][name]:
+            raise ValueError(f"{folder} differs from the pack of the published run; delete it and build again")
+    print(f"{len(cfg['suites'])} 個題包都和原實驗相同")
+
+
+def config(home, a):
+    """The bench.eval config for this machine, with absolute paths."""
+    cfg, _ = experiment(a.part)
+    models = {k: sources.EXPERIMENT / v for k, v in cfg["models"].items() if not a.only or k in a.only}
+    if set(a.only) - set(models):
+        raise ValueError("unknown models: " + ", ".join(sorted(set(a.only) - set(models))))
+    if a.endpoint:
+        if len(models) != 1 or a.part != "agent":
+            raise ValueError("--endpoint serves one model: use it with --part agent and one --only")
+        name, path = next(iter(models.items()))
+        m = data.load(path)
+        models[name] = home / f"endpoint-{name}.json"
+        data.save(models[name], {"engine": "endpoint", "base_url": a.endpoint, "served_name": m["hf_repo"].rsplit("/", 1)[-1],
+                                 **{k: m[k] for k in SERVED if k in m}})
+    if a.part == "agent":
+        cfg.update(speed_sample=0, speed_test=False)
+    if a.hold:
+        cfg["hold_s"] = a.hold * 3600
+    cfg.update(suite_root=str(home / "suites"), questions=str(sources.EXPERIMENT / "questions.json"),
+               models={k: str(v) for k, v in models.items()})
+    path = home / f"eval-{a.part}.json"
+    data.save(path, cfg)
+    return path, cfg
+
+
+def run(home, a):
+    path, cfg = config(home, a)
+    codes = []
+    for name in cfg["models"]:
+        env = ENVS / (cfg["environments"].get(name) or "env-vllm") / "bin"
+        python = sys.executable if a.endpoint or not env.is_dir() else str(env / "python")
+        codes.append(subprocess.run(
+            [python, "-m", "bench.eval", "run", "--config", str(path), "--store", str(home / "store"),
+             "--out", str(home / "report"), "--only", name], cwd=data.ROOT,
+            env={"BENCH_OPENCODE": "/opt/opencode/opencode", **os.environ, "PATH": f"{env}:{os.environ['PATH']}",
+                 "BENCH_AGENT_PARALLEL": str(cfg["agent"]["concurrency"])}).returncode)
+    return max(codes)
+
+
+def score(home, a):
+    cfg, locked = experiment(a.part)
+    cfg.update(suite_root=str(home / "suites"), questions=locked["questions"])
+    qs = packs.questions(cfg)
+    wanted = {u: x for u, x in locked["questions"].items() if u in qs}
+    scorecard.write([Path(s) for s in a.store or [home / "store"]], qs, wanted, home / "report", a.cap)
+
+
+def release(home, a):
+    for name in a.only:
+        for folder in (home / "store/results").glob(f"{name}_*_v*"):
+            (folder / "agent_done").touch()
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    cli.add_argument("step", choices=["all", "fetch", "images", "build", "run", "release", "score"])
+    cli.add_argument("--home", default=HOME, help="where everything is kept (default: $BENCH_HOME or runs/five-models)")
+    cli.add_argument("--only", action="append", default=[], help="model name (repeatable)")
+    cli.add_argument("--part", choices=["all", "direct", "agent"], default="all")
+    cli.add_argument("--endpoint", help="an already served model, for --part agent on a second machine")
+    cli.add_argument("--hold", type=float, help="hours to keep a model served for the second machine")
+    cli.add_argument("--store", action="append", help="score these stores together (repeatable)")
+    cli.add_argument("--cap", type=int, help="count direct answers longer than this many tokens as unfinished")
+    a = cli.parse_args(argv)
+    home, code = Path(a.home).resolve(), 0
+    home.mkdir(parents=True, exist_ok=True)
+    if a.step in {"all", "fetch"}:
+        sources.fetch(home / "downloads")
+    if a.step in {"all", "images"}:
+        ocagent.install()
+        taskimages.prepare(home / "downloads")
+    if a.step in {"all", "build"}:  # after images: SpreadsheetBench 2 is written with its machine's LibreOffice
+        build(home, a.part)
+    if a.step in {"all", "run"}:
+        code = run(home, a)
+    if a.step == "release":
+        release(home, a)
+    if a.step in {"all", "score"}:
+        score(home, a)
+    return code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(f"停止：{exc}")

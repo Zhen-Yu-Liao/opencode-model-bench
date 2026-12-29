@@ -6,6 +6,7 @@ for many minutes. `Watch` is called about once a second while the server is not 
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 
 from . import fit, status
@@ -53,7 +54,23 @@ def free(repo):
     if not folder.is_dir():
         return False
     shutil.rmtree(folder, ignore_errors=True)
+    sweep(folder.parent)
     return True
+
+
+def sweep(hub, young_s=600):
+    """Newer Hub clients keep the bytes in one shared <hub>/blobs, so removing a model folder frees nothing by itself:
+    delete the shared files no model folder uses any more, except recent ones (a download may still be running)."""
+    used = set()
+    for model in hub.glob("models--*"):
+        for path in model.rglob("*"):
+            if path.is_file():
+                used.add((path.stat().st_dev, path.stat().st_ino))
+    for path in (hub / "blobs").rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            info = path.stat()
+            if (info.st_dev, info.st_ino) not in used and time.time() - info.st_mtime > young_s:
+                path.unlink()
 
 
 class Watch:

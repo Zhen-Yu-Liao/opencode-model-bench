@@ -30,15 +30,25 @@ def last_answer_line(text):
     return matches[-1].strip() if matches else None
 
 
+def stated(text):
+    """Where the answer may stand, best first: an "Answer: X" closing line (what the prompts ask for), the last box, any answer line."""
+    closing = ANSWER_LINE.search((text.strip().splitlines() or [""])[-1])
+    closing = closing and closing.group(1)
+    if closing and "\\boxed" in closing:
+        closing = None
+    bare = lambda s: s and s.strip().strip("*`").strip()  # noqa: E731  markdown around the answer
+    return [bare(closing), boxed(text), bare(last_answer_line(text))]
+
+
 def final(text):
-    return boxed(text) or last_answer_line(text) or (text.strip().splitlines() or [""])[-1].strip()
+    return next((x for x in stated(text) if x), None) or (text.strip().splitlines() or [""])[-1].strip()
 
 
 def choice(text, letters):
     """A single option letter: boxed, an "Answer: X" line, or a bare letter answer."""
     pattern = rf"^\(?\*{{0,2}}([{letters}])\*{{0,2}}\)?(?:[.:)\s]|$)"
     bare = rf"\(?\*{{0,2}}([{letters}])\*{{0,2}}\)?\.?"
-    for candidate, full in ((boxed(text), False), (last_answer_line(text), False), (text.strip(), True)):
+    for candidate, full in (*((x, False) for x in stated(text)), (text.strip(), True)):
         if candidate:
             candidate = candidate.replace("\\text{", "").replace("}", "").strip()
             m = re.fullmatch(bare, candidate) if full else re.match(pattern, candidate)
@@ -85,7 +95,7 @@ def same_math(given, expected):
 
 
 def integer(text):
-    candidate = boxed(text) or last_answer_line(text)
+    candidate = next((x for x in stated(text) if x), None)
     if candidate is None and re.fullmatch(r"\s*-?\d+\s*\.?\s*", text):
         candidate = text.strip().rstrip(".")  # a bare number is an answer; a number inside reasoning is not
     value = number(candidate) if candidate else None

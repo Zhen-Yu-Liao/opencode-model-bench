@@ -1,0 +1,15 @@
+{
+ "hf_repo": "thinkingmachines/Inkling-2-Mini",
+ "max_tokens": 256000,
+ "context": 262144,
+ "vllm_args": [
+  "--enable-prefix-caching",
+  "--speculative-config={\"method\": \"dspark\", \"num_speculative_tokens\": 7, \"draft_sample_method\": \"probabilistic\"}"
+ ],
+ "chat_template_kwargs": {
+  "reasoning_effort": "max"
+ },
+ "reasoning_parser": "inkling",
+ "tool_parser": "inkling",
+ "revision": "5703cc202c340ac1bfcaa761345d5fd4cfc1d21c"
+}

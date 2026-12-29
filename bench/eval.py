@@ -8,8 +8,7 @@ from . import data, evalrun, fit, launch, modelcfg, packs, scoring, status, stor
 
 
 def config(path, overrides, only):
-    cfg = data.load(path)
-    base = Path(path).resolve().parent
+    cfg, base = data.load(path), Path(path).resolve().parent
     models = dict(cfg.get("models", {}))
     for item in overrides:
         name, _, file = item.partition("=")
@@ -25,6 +24,8 @@ def config(path, overrides, only):
         raise ValueError("No models: add a models map to the config or pass --model NAME=file.json")
     cfg["models"] = {k: base / v for k, v in models.items()}
     cfg.setdefault("timeout_s", 1800)
+    if cfg.get("questions"):  # a lock file beside the config (see lock.py)
+        cfg["questions"] = data.load(base / cfg["questions"])["questions"]
     return cfg
 
 

@@ -1,0 +1,10 @@
+# Building the question packs. Pillow is pinned because it re-encodes some pictures, which are part of a pack's hash.
+-r requirements-grade.txt
+huggingface_hub
+numpy==2.5.3
+openpyxl==3.1.5
+pandas==3.0.5
+pillow==13.0.0
+pyarrow==27.0.0
+PyYAML==6.0.3
+tqdm

@@ -1,0 +1,11 @@
+# IFBench's official checkers. Install nvidia-ifbench itself with --no-deps (setup.sh does): it asks for a large
+# evaluation stack that the checkers do not use.
+absl-py==2.5.1
+emoji==2.16.0
+immutabledict==4.3.1
+langdetect==1.0.9
+nltk==3.10.4
+spacy==3.8.21
+syllapy==0.8.0
+unicodedata2==18.0.0
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl

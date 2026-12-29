@@ -9,10 +9,19 @@ LOCK = threading.Lock()
 STATE = {}
 
 
+def keep_installed_model():
+    """The checkers install their spaCy model on every import, which ends the program where pip is missing."""
+    import spacy.cli
+    from spacy.util import is_package
+    if is_package("en_core_web_sm"):
+        spacy.cli.download = lambda *_, **__: None
+
+
 def registry():
     with LOCK:
         if "dict" not in STATE:
             try:
+                keep_installed_model()
                 from ifbench import instructions_registry
                 STATE["dict"] = instructions_registry.INSTRUCTION_DICT
             except ImportError:

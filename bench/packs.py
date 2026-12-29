@@ -5,10 +5,10 @@ import random
 import shutil
 from pathlib import Path
 
-from . import data
+from . import data, lock
 
 AGENT_HARNESS = "opencode-2.5.1"  # a new harness version re-runs the agent tasks, nothing else
-GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent", "zebra"}
+GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent", "zebra", "bbeh"}
 
 
 def root_of(cfg):
@@ -89,6 +89,7 @@ def questions(cfg):
                 q = {**q, "images": [{**i, "path": str(folder / i["file"])} for i in q["images"]]}
             out[uid] = {**q, "uid": uid, "benchmark": meta["name"], "license": meta.get("license"),
                         "repeats": repeats, "prompt_sha256": prompt_key(q)}
+    out = lock.locked(out, cfg["questions"]) if cfg.get("questions") else out
     if not out:
         raise ValueError("The config selects no questions")
     return out

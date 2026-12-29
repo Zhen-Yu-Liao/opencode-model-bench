@@ -1,0 +1,83 @@
+{
+ "suites": [
+  {
+   "pack": "livecodebench-mix/v1"
+  },
+  {
+   "pack": "livecodebench-hard/v1"
+  },
+  {
+   "pack": "mmmu-pro/v1"
+  },
+  {
+   "pack": "mmmu-pro-hard/v1"
+  },
+  {
+   "pack": "eee-bench/v1"
+  },
+  {
+   "pack": "gpqa-diamond/v1"
+  },
+  {
+   "pack": "ifbench/v1"
+  },
+  {
+   "pack": "hle-choice/v1"
+  },
+  {
+   "pack": "hmmt/v1"
+  },
+  {
+   "pack": "bbeh-logic/v1"
+  },
+  {
+   "pack": "zebralogic/v1"
+  },
+  {
+   "pack": "zebralogic-extreme/v1"
+  },
+  {
+   "pack": "spreadsheetbench/v1"
+  },
+  {
+   "pack": "longbench-v2/v1"
+  },
+  {
+   "pack": "kramabench/v1"
+  },
+  {
+   "pack": "terminalbench/v1"
+  },
+  {
+   "pack": "spreadsheetbench-2/v1"
+  },
+  {
+   "pack": "skillsbench/v1"
+  }
+ ],
+ "questions": "questions.json",
+ "models": {
+  "muse-glimmer-1.5": "models/muse-glimmer-1.5.json",
+  "qwen3.8-27b": "models/qwen3.8-27b.json",
+  "inkling-2-mini": "models/inkling-2-mini.json",
+  "qwen4-35b-a3b": "models/qwen4-35b-a3b.json",
+  "gemma4-26b-a4b": "models/gemma4-26b-a4b.json"
+ },
+ "environments": {
+  "qwen4-35b-a3b": "env-q4"
+ },
+ "concurrency": 20,
+ "batch_factor": 3,
+ "timeout_s": 21600,
+ "speed_sample": 5,
+ "speed_test": true,
+ "seed": 42,
+ "fit_check": false,
+ "free_disk": true,
+ "agent": {
+  "concurrency": 4,
+  "timeout_s": 5400,
+  "context": 131072,
+  "max_tokens": 60000
+ }
+}

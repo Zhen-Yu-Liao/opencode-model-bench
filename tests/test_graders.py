@@ -108,5 +108,22 @@ class GraderTests(unittest.TestCase):
         self.assertEqual(answers.integer("Answer: 1e3"), 1000)
 
 
+class ClosingAnswerTests(unittest.TestCase):
+    """Correct answers that an earlier version rejected."""
+
+    def test_the_closing_line_wins_over_an_earlier_box_and_bold_is_ignored(self):
+        spec = {"kind": "int", "value": 252}
+        self.assertTrue(grade.score(spec, "so \\boxed{h(a)=10}\n\nAnswer: 252"))
+        self.assertTrue(grade.score(spec, "**Answer: 252**"))
+        self.assertTrue(grade.score(spec, "Answer: 25\n\nso \\boxed{252}"))
+        self.assertFalse(grade.score(spec, "\\boxed{252}\n\nAnswer: 10"))
+        self.assertTrue(grade.score({"kind": "choice", "letters": "ABCD", "value": "C"}, "\\boxed{x=1}\n**Answer: C**"))
+
+    def test_bbeh_accepts_the_angle_brackets_of_its_examples(self):
+        spec = {"kind": "bbeh", "value": "no, unknown, no"}
+        self.assertTrue(grade.score(spec, "The answer is: <no, unknown, no>"))
+        self.assertFalse(grade.score(spec, "The answer is: <no, unknown, yes>"))
+
+
 if __name__ == "__main__":
     unittest.main()

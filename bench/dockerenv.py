@@ -18,6 +18,7 @@ from . import ocagent
 
 PYTHON = os.environ.get("BENCH_TB_PYTHON", "/opt/tbpy")
 EXTRA = os.environ.get("BENCH_TB_EXTRA", "/opt/tbextra")
+IMAGES = os.environ.get("BENCH_IMAGES")  # folder of `docker save` files: loaded for one task, unloaded after it
 PY = f"{PYTHON}/bin/python3.13"
 OUTPUT_BYTES = 4 << 20
 NOTE = ("\n\nYou are working without a human inside this machine, as root: nobody can answer questions and there is no "
@@ -29,6 +30,25 @@ STOP = ("import os\nfor p in os.listdir('/proc'):\n    if p.isdigit() and int(p)
 
 def docker(*args, timeout=300, **kw):
     return subprocess.run(["docker", *args], capture_output=True, text=True, errors="replace", timeout=timeout, **kw)
+
+
+class stored_image:
+    """Has the image ready inside the block. One kept as a file takes disk space only while its task runs."""
+
+    def __init__(self, name):
+        self.name = name
+        self.file = Path(IMAGES or "/nonexistent", name.replace("/", "_").replace(":", "_") + ".tar")
+
+    def __enter__(self):
+        self.loaded = self.file.is_file() and docker("image", "inspect", self.name).returncode != 0
+        if self.loaded:
+            r = docker("load", "-i", str(self.file), timeout=900)
+            if r.returncode:
+                return r.stderr[-500:] or "docker load failed"
+
+    def __exit__(self, *_):
+        if self.loaded:
+            docker("rmi", self.name)
 
 
 def launcher(cid, workdir):
@@ -68,13 +88,21 @@ def check(cid, task, spec, tree, write_tree):
 
 
 def episode(model, q, timeout, version, files_of, write_tree):
+    with stored_image(q["grader"]["image"]) as problem:
+        if problem:
+            return {"status": "setup_error", "answer": "", "error": problem, "total_s": 0, "agent_passed": None,
+                    "check_output": "", "agent_version": version}
+        return with_image(model, q, timeout, version, files_of, write_tree)
+
+
+def with_image(model, q, timeout, version, files_of, write_tree):
     spec, start = q["grader"], time.perf_counter()
     tree, task = files_of(spec), q["id"].removeprefix("tb-")
     with tempfile.TemporaryDirectory(prefix="bench-relay-", dir="/var/tmp") as sockets:
         binary = ocagent.binary()
         made = docker("run", "-d", "--network", "none", "--memory", "4g", "--cpus", "1", "--ulimit", "fsize=4000000000",
                       "-v", f"{PYTHON}:{PYTHON}:ro",
-                      "-v", f"{binary}:{binary}:ro", "-v", f"{sockets}:{sockets}", "--entrypoint", "sleep", spec["image"], "7200",
+                      "-v", f"{binary}:{binary}:ro", "-v", f"{sockets}:{sockets}", "--entrypoint", "sleep", spec["image"], str(int(timeout) + 3600),
                       timeout=600)
         cid = made.stdout.strip()
         if made.returncode:
@@ -82,6 +110,11 @@ def episode(model, q, timeout, version, files_of, write_tree):
                     "check_output": "", "agent_version": version}
         try:
             workdir = json.loads(docker("inspect", cid).stdout)[0]["Config"]["WorkingDir"] or "/"
+            workdir = spec.get("workdir", workdir)
+            if tree.get("workspace"):  # the files the task starts from
+                with tempfile.TemporaryDirectory() as tmp:
+                    write_tree(tmp, tree["workspace"])
+                    docker("cp", f"{tmp}/.", f"{cid}:{workdir}")
             r = ocagent.run(model, q["prompt"] + NOTE, workdir, timeout, launcher(cid, workdir), sockets)
             passed, output = check(cid, task, spec, tree, write_tree) if r["status"] != "setup_error" else (None, "")
         finally:

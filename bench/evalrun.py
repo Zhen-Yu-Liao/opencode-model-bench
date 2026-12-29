@@ -3,7 +3,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from threading import Lock
 
-from . import agent, data, direct, images, packs
+from . import agent, data, direct, images, packs, speedtest
 from .progress import Progress
 
 RETRY = direct.INFRA | {"skipped", "setup_error"}  # saved but asked again on the next run
@@ -21,6 +21,7 @@ def remaining(folder, qs, cfg):
     """Answers still to collect, quality and the speed sample; 0 means the model need not be started at all."""
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
     left = sum(not done(folder / "attempts" / packs.attempt_name(u, r), qs[u]) for u, r in jobs)
+    left += bool(cfg.get("speed_test")) and not (folder / "speed_test.json").exists()
     return left + sum(not done(folder / "speed" / packs.attempt_name(u, 0), qs[u]) for u in packs.sample_of(cfg, qs) or ())
 
 
@@ -89,11 +90,18 @@ def run_model(folder, model, qs, cfg, meta, concurrency=None):
         data.save(folder / "agent_url.json", {k: model[k] for k in ("base_url", "served_name")})
     concurrency = max(1, int(concurrency or model.get("concurrency", cfg.get("concurrency", 1))))
     jobs = [(u, r) for u in sorted(qs) for r in range(qs[u]["repeats"])]
-    started = time.time()
-    ok = ask_all(folder, model, qs, jobs, cfg, concurrency, meta, "quality")
+    started, own = time.time(), cfg.get("agent")
+    late = [j for j in jobs if own and qs[j[0]]["grader"]["kind"] == "agent"]  # agent tasks with limits of their own
+    first = [j for j in jobs if j not in late]
+    ok = not first or ask_all(folder, model, qs, first, cfg, concurrency, meta, "quality")
+    if ok and late:
+        limits = {k: own[k] for k in ("context", "max_tokens") if k in own}
+        ok = ask_all(folder, {**model, **limits}, qs, late, {**cfg, **own}, own.get("concurrency", 1), meta, "quality")
     sample = packs.sample_of(cfg, qs)
     if ok and sample:
         ok = ask_all(folder, model, qs, [(u, 0) for u in sample], cfg, 1, meta, "speed")
+    if ok and cfg.get("speed_test"):
+        speedtest.measure(folder, model, qs)
     with (folder / "runs.jsonl").open("a", encoding="utf-8") as log:
         log.write(data.canonical({**meta, "started_unix": started, "finished_unix": time.time(),
                                   "concurrency": concurrency, "jobs": len(jobs), "ok": ok}) + "\n")

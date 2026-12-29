@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import agentpack
 from .public150agent import task
+from .sources import selection
 
 KRAMA_DOMAINS = ("archeology", "environment", "legal", "wildfire")  # the other two are 90 to 490 MB per question
 KRAMA_GUESS = {"Yes", "No", "True", "False", "Marine", "Republican"}  # two possible answers: a guess passes half the time
@@ -36,7 +37,7 @@ def test_answer():
 
 
 def kramabench(src, take=10):
-    base, rows = src / "cand/krama", {}
+    base, rows = src / "kramabench", {}
     for domain in KRAMA_DOMAINS:
         for r in json.loads((base / f"workload/{domain}.json").read_text(encoding="utf-8")):
             if "hard" in r["id"] and r["answer_type"] in ("numeric_exact", "string_exact", "list_exact") \
@@ -72,8 +73,8 @@ def eligible(root):
 
 
 def terminalbench(src, want=(("medium", 6), ("hard", 4))):
-    root, out, assets = Path(src) / "cand/tb21/tasks", [], {}
-    works = set(json.loads((src / "tb_offline.json").read_text()))  # official solution passes offline, untouched machine fails
+    root, out, assets = Path(src) / "terminalbench/tasks", [], {}
+    works = set(selection("terminalbench"))  # official solution passes offline, untouched machine fails
     for level, n in want:
         for name, _, image in [x for x in eligible(root)[level] if x[0] in works][:n]:
             tests = {str(p.relative_to(root / name / "tests")): {"base64": base64.b64encode(p.read_bytes()).decode()}

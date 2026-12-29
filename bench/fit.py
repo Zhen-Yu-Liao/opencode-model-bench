@@ -11,8 +11,7 @@ from urllib.request import Request, urlopen
 
 from . import hardware
 
-GIB = 1 << 30
-OVERHEAD_GIB = 2.5
+GIB, OVERHEAD_GIB = 1 << 30, 2.5
 DTYPE_BYTES = {"float32": 4, "float16": 2, "bfloat16": 2, "auto": 2, "half": 2}
 
 
@@ -46,15 +45,17 @@ def weight_files(files):
     return [s for _, s in picked]
 
 
-def kv_per_token(cfg, kv_bytes=2, tp=1):
-    """KV bytes per token over all tensor-parallel ranks; each rank keeps at least one KV head, so with more
-    ranks than KV heads vLLM replicates them."""
+def kv_per_token(cfg, kv_bytes=2, tp=1, context=None):
+    """KV bytes per token over all tensor-parallel ranks (each keeps at least one KV head, so vLLM may replicate them).
+    A sliding-window layer keeps only its window of a full-length request."""
     text = cfg.get("text_config") or cfg
-    layers = text["num_hidden_layers"]
+    layers, window = text["num_hidden_layers"], text.get("sliding_window")
+    if context and window and window < context:
+        layers -= (text.get("layer_types") or []).count("sliding_attention") * (1 - window / context)
     heads = text.get("num_attention_heads")
     kv_heads = text.get("num_key_value_heads") or heads
     head_dim = text.get("head_dim") or text["hidden_size"] // heads
-    return 2 * layers * max(1, kv_heads // tp) * tp * head_dim * kv_bytes
+    return int(2 * layers * max(1, kv_heads // tp) * tp * head_dim * kv_bytes)
 
 
 def flag(m, name):
@@ -95,8 +96,7 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
         used = {row[0]: row[1] for row in hardware.command("index,memory.used") if len(row) == 2}
         gpus = [{**g, "used_mib": used.get(str(g["index"]))} for g in visible(hardware.inventory())]
     if not gpus:
-        hint = "CUDA_VISIBLE_DEVICES 沒有選到可辨認的 GPU" if os.environ.get("CUDA_VISIBLE_DEVICES") is not None \
-            else "nvidia-smi 不存在或沒有回應"
+        hint = "nvidia-smi 不存在或沒有回應" if os.environ.get("CUDA_VISIBLE_DEVICES") is None else "CUDA_VISIBLE_DEVICES 沒有選到可辨認的 GPU"
         return {"fits": False, "reason": f"沒有偵測到 GPU（{hint}）"}
     tp = int(flag(m, "--tensor-parallel-size") or 1)
     if tp > len(gpus):
@@ -112,7 +112,7 @@ def plan(m, longest_prompt, concurrency, gpus=None, facts=hub_facts):
         quant = flag(m, "--quantization") or m.get("quantization")  # vllm_args wins, as on the server
         weight_bytes = weight_bytes * (1 if quant == "fp8" else run_bytes) // stored
     kv_bytes = 1 if (flag(m, "--kv-cache-dtype") or "auto").startswith("fp8") else run_bytes
-    per_token = kv_per_token(cfg, kv_bytes, tp)
+    per_token = kv_per_token(cfg, kv_bytes, tp, m.get("context"))
     util = float(flag(m, "--gpu-memory-utilization") or 0.9)
     busy = [g for g in gpus[:tp] if float(g.get("used_mib") or 0) > float(g["capacity_mib"]) * (1 - util) + 512]
     if busy:  # vLLM also refuses to start when the share it asks for is not free
