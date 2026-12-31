@@ -10,7 +10,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from . import data, drive, packs, sources
+from . import data, drive, packs, saved, sources, taskimages
 
 SINGLE, AGENT = "zh-single-96", "zh-agent-144"
 
@@ -55,10 +55,18 @@ def script(folder, name, *args):
     subprocess.run([sys.executable, str(folder / name), *map(str, args)], check=True, cwd=data.ROOT)
 
 
-def images(folder, home, locked):
-    """The machines of these agent tasks, built or pulled by the package's own script."""
-    sources.fetch_repo("spreadsheetbench2", home / "downloads")  # its Dockerfile makes the spreadsheet machine
-    script(folder, "prepare.py", "--src", home / "downloads", *(u.split("/")[2] for u in locked["questions"] if u.startswith(AGENT)))
+def images(folder, home, locked, packages=None):
+    """The machines of these agent tasks: the kept ones are fetched, any other is built by the package's own script."""
+    ids = {u.split("/")[2] for u in locked["questions"] if u.startswith(AGENT)}
+    items = [x for x in json.loads((folder / "items.json").read_text(encoding="utf-8")) if x["id"] in ids]
+    listed = data.load(data.ROOT / "experiments/zh-240/containers.json")
+    build = saved.restore(items, listed, home, packages)
+    sheet = home / "images" / saved.archive(saved.SHEET)
+    if sheet.exists() and not taskimages.have(saved.SHEET):  # many tasks share it, so it stays loaded
+        taskimages.run("docker", "load", "-q", "-i", sheet)
+    if build:
+        sources.fetch_repo("spreadsheetbench2", home / "downloads")  # its Dockerfile makes the spreadsheet machine
+        script(folder, "prepare.py", "--src", home / "downloads", *build)
 
 
 def question(folder, x):

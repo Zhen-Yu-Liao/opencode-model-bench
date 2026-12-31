@@ -10,7 +10,8 @@
 ## 需要什麼
 
 - 題組的兩個「含答案」壓縮檔。它們含有不能公開的題目，不在這個 repo；檔名與 SHA-256 寫在 `experiment.json`。
-- agent 題要 Linux x86-64、root 和 Docker。容器要另外下載或建置，磁碟空間要留多一點。
+- agent 題要 Linux x86-64、root 和 Docker。
+- 容器已經建好，存在題組資料夾的 `agent容器`，`images` 這一步會直接下載並核對雜湊，不用重建。檔案留在 `BENCH_HOME/images`，每題開始才載入、結束就卸載，下載量約 29 GB，解開測試用的套件再多幾 GB。不在清單裡的容器才會現場建置。
 - 不需要 Hugging Face 的 GPQA／HLE 授權。
 
 ## 執行
@@ -22,4 +23,5 @@
 ## 檔案
 
 - `experiment.json`：壓縮檔的雜湊、題包、模型和時限。
+- `containers.json`：容器檔的大小與雜湊。
 - `questions.json`：240 題的題號與雜湊，以及兩個題包的雜湊。題目、答案或評分檔只要有一點不同，就會停下來。

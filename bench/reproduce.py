@@ -90,7 +90,7 @@ def run(home, a):
         codes.append(subprocess.run(
             [python, "-m", "bench.eval", "run", "--config", str(path), "--store", str(home / "store"),
              "--out", str(home / "report"), "--only", name], cwd=data.ROOT,
-            env={"BENCH_OPENCODE": "/opt/opencode/opencode", **os.environ, "PATH": f"{env}:{os.environ['PATH']}",
+            env={"BENCH_OPENCODE": "/opt/opencode/opencode", "BENCH_IMAGES": str(home / "images"), **os.environ, "PATH": f"{env}:{os.environ['PATH']}",
                  "BENCH_AGENT_PARALLEL": str(cfg["agent"]["concurrency"])}).returncode)
     return max(codes)
 
@@ -132,7 +132,7 @@ def main(argv=None):
         ocagent.install()
         cfg, locked = experiment("agent", a.experiment, a.pick)
         private = zh240.fetch(cfg, home, a.packages)
-        zh240.images(private[zh240.AGENT], home, locked) if private else taskimages.prepare(home / "downloads")
+        zh240.images(private[zh240.AGENT], home, locked, a.packages) if private else taskimages.prepare(home / "downloads")
     if a.step in {"all", "build"}:  # after images: SpreadsheetBench 2 is written with its machine's LibreOffice
         build(home, a)
     if a.step in {"all", "run"}:
