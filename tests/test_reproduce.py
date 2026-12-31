@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import data, evalrun, lock, modelcfg, reproduce, sandbox, scorecard, sheet2, sources, speedtest, weights, zh240  # noqa: E402
+from bench import data, evalrun, lock, modelcfg, reproduce, scorecard, sheet2, sources, speedtest, weights, zh240  # noqa: E402
 
 AGENT = {"kind": "agent"}
 
@@ -54,18 +54,6 @@ class Experiment(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    @unittest.skipUnless(os.geteuid() == 0, "the sandbox changes user only as root")
-    def test_model_code_cannot_read_the_answers(self):
-        with tempfile.TemporaryDirectory(dir="/var/tmp") as t, sandbox.workdir() as work:
-            os.chmod(t, 0o755)
-            home = Path(t, "home")
-            home.mkdir()
-            (home / "answers").write_text("42")
-            read = ["-c", f"print(open({str(home / 'answers')!r}).read())"]
-            self.assertEqual(sandbox.run(read, cwd=work)[0], "ok")
-            self.assertEqual(reproduce.main(["release", "--home", str(home)]), 0)
-            self.assertEqual(sandbox.run(read, cwd=work)[0], "error")
-
     def test_agent_tasks_get_their_own_limits(self):
         seen = []
 

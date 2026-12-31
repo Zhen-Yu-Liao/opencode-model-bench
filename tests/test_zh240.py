@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from bench import drive, grade, images, packs, reproduce, scorecard, zh240, zhgrade
+from bench import drive, grade, images, packs, reproduce, sandbox, scorecard, zh240, zhgrade
 
 TESTS = gzip.compress(json.dumps([{"input": "1", "output": "1", "testtype": "stdin"}]).encode(), mtime=0)
 ITEMS = [
@@ -66,6 +66,19 @@ class Package(unittest.TestCase):
         self.assertEqual(count, {zh240.SINGLE: 96, zh240.AGENT: 144})
         for path in cfg["models"].values():
             self.assertTrue((reproduce.EXPERIMENTS / "zh-240" / path).is_file())
+
+
+    @unittest.skipUnless(os.geteuid() == 0, "the sandbox changes user only as root")
+    def test_model_code_cannot_read_the_answers(self):
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as t, sandbox.workdir() as work:
+            os.chmod(t, 0o755)
+            home = Path(t, "home")
+            home.mkdir()
+            (home / "answers").write_text("42")
+            read = ["-c", f"print(open({str(home / 'answers')!r}).read())"]
+            self.assertEqual(sandbox.run(read, cwd=work)[0], "ok")
+            self.assertEqual(reproduce.main(["release", "--home", str(home)]), 0)
+            self.assertEqual(sandbox.run(read, cwd=work)[0], "error")
 
 
 class Drive(unittest.TestCase):
