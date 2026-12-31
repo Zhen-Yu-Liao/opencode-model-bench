@@ -8,7 +8,7 @@ from pathlib import Path
 from . import data, lock
 
 AGENT_HARNESS = "opencode-2.5.1"  # a new harness version re-runs the agent tasks, nothing else
-GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent", "zebra", "bbeh"}
+GRADERS = {"exact", "number", "json", "regex", "choice", "math", "int", "exact_norm", "ifeval", "ifbench", "code", "agent", "zebra", "bbeh", "zh"}
 
 
 def root_of(cfg):

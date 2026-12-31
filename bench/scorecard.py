@@ -16,6 +16,12 @@ from . import scoring
 SAME = {"zebralogic-extreme": "zebralogic"}  # one kind of question, drawn in two rounds
 
 
+def kind_of(q):
+    """The line of the scorecard a question counts in; a Chinese pack mixes several kinds."""
+    name = q["benchmark"]
+    return q["category"] if name.startswith("zh-") else SAME.get(name, name)
+
+
 def handed_in(answer):
     steps = answer.get("transcript") or []
     steps = json.loads(steps) if isinstance(steps, str) else steps
@@ -52,7 +58,7 @@ def score(rows, qs, lock, cap=None):
         uids = [u for u, x in lock.items() if part == "full" or x["main"]]
         ok, n = Counter(), Counter()
         for u in uids:
-            kind = SAME.get(qs[u]["benchmark"], qs[u]["benchmark"])
+            kind = kind_of(qs[u])
             n[kind] += 1
             ok[kind] += got.get(u) is True
         result[part] = {"correct": sum(ok.values()), "of": len(uids), "by_kind": {k: [ok[k], n[k]] for k in sorted(n)}}
@@ -87,8 +93,10 @@ def write(stores, qs, lock, out, cap=None):
         scores[model], got[model] = score(rows[model], qs, lock, cap)
     pairs = [{"a": a, "b": b, **dict(zip(("only_a", "only_b", "p"), mcnemar(got[a], got[b], lock), strict=True))}
              for a, b in itertools.combinations(sorted(rows), 2)]
-    text = [f"# 成績（{'輸出上限 ' + format(cap, ',') if cap else '不另設輸出上限'}）", "", *table(scores, "full"), "",
-            "只算「有鑑別度」的題目：", "", *table(scores, "main"), "", "兩兩配對比較（全部題目，精確 McNemar 檢定）：", "",
+    text = [f"# 成績（{'輸出上限 ' + format(cap, ',') if cap else '不另設輸出上限'}）", "", *table(scores, "full"), ""]
+    if not all(x["main"] for x in lock.values()):
+        text += ["只算「有鑑別度」的題目：", "", *table(scores, "main"), ""]
+    text += ["兩兩配對比較（全部題目，精確 McNemar 檢定）：", "",
             "| A | B | 只有 A 對 | 只有 B 對 | p |", "|---|---|---|---|---|"]
     text += [f"| {p['a']} | {p['b']} | {p['only_a']} | {p['only_b']} | {p['p']:.3f} |" for p in pairs]
     for m, s in scores.items():

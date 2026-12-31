@@ -40,6 +40,16 @@ python -m bench.reproduce all
 | `python -m bench.reproduce run --only qwen3.8-27b` | 只跑一個模型 |
 | `python -m bench.reproduce score --cap 60000` | 計分；`--cap` 把寫超過這個長度的答案算成沒寫完 |
 
+## 繁中 240 題
+
+同一套流程也能跑繁體中文題組：96 題直接作答加 144 題 agent 任務，全部翻譯自公開題庫，組成與規則見[實驗說明](experiments/zh-240/README.md)。部分來源禁止公開題目，所以題組是兩個私有壓縮檔，repo 只存題號和雜湊；沒有檔案的人無法重跑。
+
+```bash
+export BENCH_HOME=/data/zh-240 && python -m bench.reproduce all --experiment zh-240 --packages 放壓縮檔的資料夾
+```
+
+不給 `--packages` 就直接從 Google Drive 讀，不用掛載：先下 `gcloud auth login --enable-gdrive-access`，或把存取權杖放在 `BENCH_DRIVE_TOKEN`。程式依檔名找檔案，雜湊相符才使用。
+
 ## 兩台機器（例如 Colab 加一台有 Docker 的電腦）
 
 Colab 不能開容器，所以 GPU 和 agent 任務分開跑，原實驗就是這樣做的。

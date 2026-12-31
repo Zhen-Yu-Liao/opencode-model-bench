@@ -1,4 +1,4 @@
-"""The whole five-model experiment, step by step or in one go. Every step can be repeated: finished work is kept.
+"""A whole experiment, step by step or in one go: five-models, or --experiment zh-240. Every step can be repeated: finished work is kept.
 
 python -m bench.reproduce all                         download, build, run and score on one machine
 python -m bench.reproduce fetch | images | build      only that step (see README)
@@ -16,29 +16,34 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import data, ocagent, packs, public150, scorecard, sources, taskimages
+from . import data, ocagent, packs, public150, scorecard, sources, taskimages, zh240
 
-HOME = os.environ.get("BENCH_HOME", str(data.ROOT / "runs/five-models"))
+EXPERIMENTS = data.ROOT / "experiments"
 ENVS = Path("/opt/bench")  # made by deploy/setup.sh
-AGENT = {"spreadsheetbench", "longbench-v2", "kramabench", "terminalbench", "spreadsheetbench-2", "skillsbench"}
+AGENT = {"spreadsheetbench", "longbench-v2", "kramabench", "terminalbench", "spreadsheetbench-2", "skillsbench",
+         zh240.AGENT}
 SERVED = ("context", "max_tokens", "sampling", "chat_template_kwargs")
 
 
-def experiment(part="all"):
+def experiment(part="all", name="five-models"):
     """(eval config, lock file), with only the packs of one part."""
-    cfg = data.load(sources.EXPERIMENT / "experiment.json")
+    cfg = data.load(EXPERIMENTS / name / "experiment.json")
     if part != "all":
         cfg["suites"] = [s for s in cfg["suites"] if (s["pack"].split("/")[0] in AGENT) == (part == "agent")]
-    return cfg, data.load(sources.EXPERIMENT / "questions.json")
+    return cfg, data.load(EXPERIMENTS / name / "questions.json")
 
 
-def build(home, part="all"):
+def build(home, a):
     """Build every pack and compare it with the one the published scores were made with."""
-    cfg, locked = experiment(part)
+    cfg, locked = experiment(a.part, a.experiment)
+    private = zh240.fetch(cfg, home, a.packages)
     for name in (s["pack"].split("/")[0] for s in cfg["suites"]):
         folder = home / "suites" / name / "v1"
         if not (folder / "pack.json").exists():
-            public150.build(name, home / "downloads", home / "suites")
+            if name in private:
+                zh240.build(name, private[name], home / "suites")
+            else:
+                public150.build(name, home / "downloads", home / "suites")
         packs.load_pack(folder)
         if data.load(folder / "pack.json")["questions_sha256"] != locked["packs"][name]:
             raise ValueError(f"{folder} differs from the pack of the published run; delete it and build again")
@@ -47,8 +52,8 @@ def build(home, part="all"):
 
 def config(home, a):
     """The bench.eval config for this machine, with absolute paths."""
-    cfg, _ = experiment(a.part)
-    models = {k: sources.EXPERIMENT / v for k, v in cfg["models"].items() if not a.only or k in a.only}
+    cfg, _ = experiment(a.part, a.experiment)
+    models = {k: (EXPERIMENTS / a.experiment / v).resolve() for k, v in cfg["models"].items() if not a.only or k in a.only}
     if set(a.only) - set(models):
         raise ValueError("unknown models: " + ", ".join(sorted(set(a.only) - set(models))))
     if a.endpoint:
@@ -63,7 +68,7 @@ def config(home, a):
         cfg.update(speed_sample=0, speed_test=False)
     if a.hold:
         cfg["hold_s"] = a.hold * 3600
-    cfg.update(suite_root=str(home / "suites"), questions=str(sources.EXPERIMENT / "questions.json"),
+    cfg.update(suite_root=str(home / "suites"), questions=str(EXPERIMENTS / a.experiment / "questions.json"),
                models={k: str(v) for k, v in models.items()})
     path = home / f"eval-{a.part}.json"
     data.save(path, cfg)
@@ -85,7 +90,7 @@ def run(home, a):
 
 
 def score(home, a):
-    cfg, locked = experiment(a.part)
+    cfg, locked = experiment(a.part, a.experiment)
     cfg.update(suite_root=str(home / "suites"), questions=locked["questions"])
     qs = packs.questions(cfg)
     wanted = {u: x for u, x in locked["questions"].items() if u in qs}
@@ -101,7 +106,9 @@ def release(home, a):
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument("step", choices=["all", "fetch", "images", "build", "run", "release", "score"])
-    cli.add_argument("--home", default=HOME, help="where everything is kept (default: $BENCH_HOME or runs/five-models)")
+    cli.add_argument("--experiment", choices=["five-models", "zh-240"], default="five-models")
+    cli.add_argument("--home", help="where everything is kept (default: $BENCH_HOME or runs/<experiment>)")
+    cli.add_argument("--packages", help="zh-240: folder with the two package files, instead of reading Google Drive")
     cli.add_argument("--only", action="append", default=[], help="model name (repeatable)")
     cli.add_argument("--part", choices=["all", "direct", "agent"], default="all")
     cli.add_argument("--endpoint", help="an already served model, for --part agent on a second machine")
@@ -109,15 +116,22 @@ def main(argv=None):
     cli.add_argument("--store", action="append", help="score these stores together (repeatable)")
     cli.add_argument("--cap", type=int, help="count direct answers longer than this many tokens as unfinished")
     a = cli.parse_args(argv)
-    home, code = Path(a.home).resolve(), 0
+    home, code = Path(a.home or os.environ.get("BENCH_HOME") or data.ROOT / "runs" / a.experiment).resolve(), 0
     home.mkdir(parents=True, exist_ok=True)
+    home.chmod(0o700)  # it holds the answers: the user that runs what a model wrote must not get in
+    cfg, _ = experiment(a.part, a.experiment)
     if a.step in {"all", "fetch"}:
-        sources.fetch(home / "downloads")
+        if not zh240.fetch(cfg, home, a.packages):
+            sources.fetch(home / "downloads")
     if a.step in {"all", "images"}:
         ocagent.install()
-        taskimages.prepare(home / "downloads")
+        private = zh240.fetch(experiment("agent", a.experiment)[0], home, a.packages)
+        if private:
+            zh240.images(private[zh240.AGENT], home)
+        else:
+            taskimages.prepare(home / "downloads")
     if a.step in {"all", "build"}:  # after images: SpreadsheetBench 2 is written with its machine's LibreOffice
-        build(home, a.part)
+        build(home, a)
     if a.step in {"all", "run"}:
         code = run(home, a)
     if a.step == "release":

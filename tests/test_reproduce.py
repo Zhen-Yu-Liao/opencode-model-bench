@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent))
 from fake_openai import FakeModel  # noqa: E402
 
-from bench import data, evalrun, lock, modelcfg, reproduce, scorecard, sheet2, sources, speedtest, weights  # noqa: E402
+from bench import data, evalrun, lock, modelcfg, reproduce, sandbox, scorecard, sheet2, sources, speedtest, weights, zh240  # noqa: E402
 
 AGENT = {"kind": "agent"}
 
@@ -38,9 +38,9 @@ class Experiment(unittest.TestCase):
 
     def test_config_for_the_second_machine(self):
         with tempfile.TemporaryDirectory() as t:
-            a = mock.Mock(part="agent", only=["qwen3.8-27b"], endpoint="http://127.0.0.1:1/v1", hold=None)
+            a = mock.Mock(experiment="five-models", part="agent", only=["qwen3.8-27b"], endpoint="http://127.0.0.1:1/v1", hold=None)
             _, cfg = reproduce.config(Path(t), a)
-            self.assertEqual({s["pack"].split("/")[0] for s in cfg["suites"]}, reproduce.AGENT)
+            self.assertEqual({s["pack"].split("/")[0] for s in cfg["suites"]}, reproduce.AGENT - {zh240.AGENT})
             self.assertEqual(data.load(cfg["models"]["qwen3.8-27b"])["served_name"], "Qwen3.8-27B")
             a.only = []
             with self.assertRaises(ValueError):
@@ -54,6 +54,18 @@ class Experiment(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    @unittest.skipUnless(os.geteuid() == 0, "the sandbox changes user only as root")
+    def test_model_code_cannot_read_the_answers(self):
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as t, sandbox.workdir() as work:
+            os.chmod(t, 0o755)
+            home = Path(t, "home")
+            home.mkdir()
+            (home / "answers").write_text("42")
+            read = ["-c", f"print(open({str(home / 'answers')!r}).read())"]
+            self.assertEqual(sandbox.run(read, cwd=work)[0], "ok")
+            self.assertEqual(reproduce.main(["release", "--home", str(home)]), 0)
+            self.assertEqual(sandbox.run(read, cwd=work)[0], "error")
+
     def test_agent_tasks_get_their_own_limits(self):
         seen = []
 
@@ -106,6 +118,11 @@ class Score(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
+    def test_every_environment_gets_what_the_agent_tasks_use(self):
+        text = Path(data.ROOT, "deploy/requirements-grade.txt").read_text()  # installed in all three environments
+        for name in ("pytest", "pandas", "openpyxl", "pulp", "scikit-learn", "scipy", "statsmodels"):
+            self.assertRegex(text, f"(?m)^{name}\\b")
+
     def test_workbook_without_its_save_time(self):
         with tempfile.TemporaryDirectory() as t:
             made = []

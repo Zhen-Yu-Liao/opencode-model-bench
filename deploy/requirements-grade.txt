@@ -9,3 +9,14 @@ spacy==3.8.21
 syllapy==0.8.0
 unicodedata2==18.0.0
 en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+# Runs the hidden checks of the agent tasks.
+pytest==8.4.1
+# The rhyme rule of the Chinese questions.
+pypinyin==0.56.0
+# What the data tasks tell the model is installed: it works with the same Python that runs the benchmark.
+pandas
+openpyxl
+pulp==4.4.0
+scikit-learn==1.10.0
+scipy==1.18.1
+statsmodels==0.15.0

@@ -1,0 +1,47 @@
+{
+ "suites": [
+  {
+   "pack": "zh-single-96/v1"
+  },
+  {
+   "pack": "zh-agent-144/v1"
+  }
+ ],
+ "questions": "questions.json",
+ "models": {
+  "muse-glimmer-1.5": "../five-models/models/muse-glimmer-1.5.json",
+  "qwen3.8-27b": "../five-models/models/qwen3.8-27b.json",
+  "inkling-2-mini": "../five-models/models/inkling-2-mini.json",
+  "qwen4-35b-a3b": "../five-models/models/qwen4-35b-a3b.json",
+  "gemma4-26b-a4b": "../five-models/models/gemma4-26b-a4b.json"
+ },
+ "environments": {
+  "qwen4-35b-a3b": "env-q4"
+ },
+ "concurrency": 20,
+ "batch_factor": 3,
+ "timeout_s": 21600,
+ "speed_sample": 0,
+ "speed_test": false,
+ "seed": 42,
+ "fit_check": false,
+ "free_disk": true,
+ "agent": {
+  "concurrency": 4,
+  "timeout_s": 5400,
+  "context": 131072,
+  "max_tokens": 60000
+ },
+ "packages": [
+  {
+   "pack": "zh-single-96",
+   "file": "單項題96題_含答案.zip",
+   "sha256": "84b225f5e9025628b7c7d1ed45b2dbdd86b449a14b122a82584d76db54fa51f8"
+  },
+  {
+   "pack": "zh-agent-144",
+   "file": "agent題144題_含答案.zip",
+   "sha256": "f81b5a52c16c8290c7c8bce478e7647cb7c3dbc267eb0913be35099ff18b3469"
+  }
+ ]
+}
