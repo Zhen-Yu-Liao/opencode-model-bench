@@ -38,6 +38,7 @@ python -m bench.reproduce all
 | `python -m bench.reproduce images` | 準備 agent 任務的容器和 OpenCode 2.5.1 |
 | `python -m bench.reproduce build` | 建立 18 個題包，並核對和原實驗相同 |
 | `python -m bench.reproduce run --only qwen3.8-27b` | 只跑一個模型 |
+| `python -m bench.reproduce run --pick "*-01"` | 只跑題號符合的題目，用來試車；之後跑完整的會沿用這些答案。`score`、`images` 要加同樣的 `--pick` |
 | `python -m bench.reproduce score --cap 60000` | 計分；`--cap` 把寫超過這個長度的答案算成沒寫完 |
 
 ## 繁中 240 題

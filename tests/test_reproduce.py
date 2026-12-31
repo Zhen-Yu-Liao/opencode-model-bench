@@ -38,7 +38,7 @@ class Experiment(unittest.TestCase):
 
     def test_config_for_the_second_machine(self):
         with tempfile.TemporaryDirectory() as t:
-            a = mock.Mock(experiment="five-models", part="agent", only=["qwen3.8-27b"], endpoint="http://127.0.0.1:1/v1", hold=None)
+            a = mock.Mock(experiment="five-models", pick=[], part="agent", only=["qwen3.8-27b"], endpoint="http://127.0.0.1:1/v1", hold=None)
             _, cfg = reproduce.config(Path(t), a)
             self.assertEqual({s["pack"].split("/")[0] for s in cfg["suites"]}, reproduce.AGENT - {zh240.AGENT})
             self.assertEqual(data.load(cfg["models"]["qwen3.8-27b"])["served_name"], "Qwen3.8-27B")

@@ -2,7 +2,7 @@
 
 python -m bench.reproduce all                         download, build, run and score on one machine
 python -m bench.reproduce fetch | images | build      only that step (see README)
-python -m bench.reproduce run --only qwen3.8-27b      one model
+python -m bench.reproduce run --only qwen3.8-27b      one model; --pick "*-01" (repeatable) takes only these question ids
 python -m bench.reproduce run --part direct --hold 12 on a GPU machine without Docker: answer the direct questions,
                                                       then keep each model served for up to 12 hours
 python -m bench.reproduce run --part agent --only NAME --endpoint http://127.0.0.1:18000/v1
@@ -11,6 +11,7 @@ python -m bench.reproduce release --only NAME         on the GPU machine: the ag
 python -m bench.reproduce score [--store OTHER] [--cap 60000]
 """
 import argparse
+import fnmatch
 import os
 import subprocess
 import sys
@@ -25,12 +26,16 @@ AGENT = {"spreadsheetbench", "longbench-v2", "kramabench", "terminalbench", "spr
 SERVED = ("context", "max_tokens", "sampling", "chat_template_kwargs")
 
 
-def experiment(part="all", name="five-models"):
-    """(eval config, lock file), with only the packs of one part."""
+def experiment(part="all", name="five-models", pick=()):
+    """(eval config, lock file), with only the packs of one part and the picked questions."""
     cfg = data.load(EXPERIMENTS / name / "experiment.json")
     if part != "all":
         cfg["suites"] = [s for s in cfg["suites"] if (s["pack"].split("/")[0] in AGENT) == (part == "agent")]
-    return cfg, data.load(EXPERIMENTS / name / "questions.json")
+    locked = data.load(EXPERIMENTS / name / "questions.json")
+    if pick:
+        locked["questions"] = {u: x for u, x in locked["questions"].items()
+                               if any(fnmatch.fnmatchcase(u.rsplit("/", 1)[1], p) for p in pick)}
+    return cfg, locked
 
 
 def build(home, a):
@@ -52,7 +57,8 @@ def build(home, a):
 
 def config(home, a):
     """The bench.eval config for this machine, with absolute paths."""
-    cfg, _ = experiment(a.part, a.experiment)
+    cfg, locked = experiment(a.part, a.experiment, a.pick)
+    data.save(home / "questions.json", locked)
     models = {k: (EXPERIMENTS / a.experiment / v).resolve() for k, v in cfg["models"].items() if not a.only or k in a.only}
     if set(a.only) - set(models):
         raise ValueError("unknown models: " + ", ".join(sorted(set(a.only) - set(models))))
@@ -68,7 +74,7 @@ def config(home, a):
         cfg.update(speed_sample=0, speed_test=False)
     if a.hold:
         cfg["hold_s"] = a.hold * 3600
-    cfg.update(suite_root=str(home / "suites"), questions=str(EXPERIMENTS / a.experiment / "questions.json"),
+    cfg.update(suite_root=str(home / "suites"), questions=str(home / "questions.json"),
                models={k: str(v) for k, v in models.items()})
     path = home / f"eval-{a.part}.json"
     data.save(path, cfg)
@@ -90,7 +96,7 @@ def run(home, a):
 
 
 def score(home, a):
-    cfg, locked = experiment(a.part, a.experiment)
+    cfg, locked = experiment(a.part, a.experiment, a.pick)
     cfg.update(suite_root=str(home / "suites"), questions=locked["questions"])
     qs = packs.questions(cfg)
     wanted = {u: x for u, x in locked["questions"].items() if u in qs}
@@ -98,9 +104,8 @@ def score(home, a):
 
 
 def release(home, a):
-    for name in a.only:
-        for folder in (home / "store/results").glob(f"{name}_*_v*"):
-            (folder / "agent_done").touch()
+    for folder in [f for name in a.only for f in (home / "store/results").glob(f"{name}_*_v*")]:
+        (folder / "agent_done").touch()
 
 
 def main(argv=None):
@@ -110,6 +115,7 @@ def main(argv=None):
     cli.add_argument("--home", help="where everything is kept (default: $BENCH_HOME or runs/<experiment>)")
     cli.add_argument("--packages", help="zh-240: folder with the two package files, instead of reading Google Drive")
     cli.add_argument("--only", action="append", default=[], help="model name (repeatable)")
+    cli.add_argument("--pick", action="append", default=[], help="question ids or patterns (repeatable)")
     cli.add_argument("--part", choices=["all", "direct", "agent"], default="all")
     cli.add_argument("--endpoint", help="an already served model, for --part agent on a second machine")
     cli.add_argument("--hold", type=float, help="hours to keep a model served for the second machine")
@@ -120,22 +126,18 @@ def main(argv=None):
     home.mkdir(parents=True, exist_ok=True)
     home.chmod(0o700)  # it holds the answers: the user that runs what a model wrote must not get in
     cfg, _ = experiment(a.part, a.experiment)
-    if a.step in {"all", "fetch"}:
-        if not zh240.fetch(cfg, home, a.packages):
-            sources.fetch(home / "downloads")
+    if a.step in {"all", "fetch"} and not zh240.fetch(cfg, home, a.packages):
+        sources.fetch(home / "downloads")
     if a.step in {"all", "images"}:
         ocagent.install()
-        private = zh240.fetch(experiment("agent", a.experiment)[0], home, a.packages)
-        if private:
-            zh240.images(private[zh240.AGENT], home)
-        else:
-            taskimages.prepare(home / "downloads")
+        cfg, locked = experiment("agent", a.experiment, a.pick)
+        private = zh240.fetch(cfg, home, a.packages)
+        zh240.images(private[zh240.AGENT], home, locked) if private else taskimages.prepare(home / "downloads")
     if a.step in {"all", "build"}:  # after images: SpreadsheetBench 2 is written with its machine's LibreOffice
         build(home, a)
     if a.step in {"all", "run"}:
         code = run(home, a)
-    if a.step == "release":
-        release(home, a)
+    release(home, a) if a.step == "release" else None
     if a.step in {"all", "score"}:
         score(home, a)
     return code

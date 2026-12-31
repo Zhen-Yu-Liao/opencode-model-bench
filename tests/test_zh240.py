@@ -60,6 +60,14 @@ class Package(unittest.TestCase):
                 zh240.fetch(cfg, Path(t, "home"), t)
             self.assertEqual(zh240.fetch({"suites": []}, Path(t)), {})
 
+    def test_a_small_trial(self):
+        with tempfile.TemporaryDirectory() as t:
+            a = mock.Mock(experiment="zh-240", part="direct", only=[], endpoint=None, hold=None, pick=["*-01", "if-02"])
+            _, cfg = reproduce.config(Path(t), a)
+            kept = json.loads(Path(cfg["questions"]).read_text())["questions"]
+            self.assertEqual(sum(u.startswith(zh240.SINGLE) for u in kept), 7)
+            self.assertEqual(len(kept), 12)  # the agent half stays in the lock; its pack is not selected
+
     def test_lock_covers_all_240(self):
         cfg, locked = reproduce.experiment(name="zh-240")
         count = {p: sum(u.startswith(p) for u in locked["questions"]) for p in locked["packs"]}

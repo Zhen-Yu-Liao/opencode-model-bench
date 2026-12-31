@@ -55,10 +55,10 @@ def script(folder, name, *args):
     subprocess.run([sys.executable, str(folder / name), *map(str, args)], check=True, cwd=data.ROOT)
 
 
-def images(folder, home):
-    """The machines of the agent tasks, built or pulled by the package's own script."""
+def images(folder, home, locked):
+    """The machines of these agent tasks, built or pulled by the package's own script."""
     sources.fetch_repo("spreadsheetbench2", home / "downloads")  # its Dockerfile makes the spreadsheet machine
-    script(folder, "prepare.py", "--src", home / "downloads")
+    script(folder, "prepare.py", "--src", home / "downloads", *(u.split("/")[2] for u in locked["questions"] if u.startswith(AGENT)))
 
 
 def question(folder, x):
